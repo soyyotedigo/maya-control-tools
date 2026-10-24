@@ -1,0 +1,462 @@
+/* ControlMe — Maya-native theme.
+   Colours are Maya 2026's own QPalette, read from a live session:
+     Window #444444   WindowText #bbbbbb   Base #2b2b2b   AlternateBase #2e2e2e
+     Button #5d5d5d   ButtonText #eeeeee   Text #c8c8c8
+     Highlight #5285a6   HighlightedText #ffffff
+     Light #616161   Midlight #373737   Mid #2d2d2d   Dark #252525
+     Disabled text #808080
+   Panels are #444444 and INPUTS are #2b2b2b — the two are different roles in
+   Maya, so don't collapse them. */
+
+QWidget {
+    background: $WINDOW;
+    color: #bbbbbb;
+    font-size: 11px;
+}
+
+QPushButton {
+    background: $BORDER;
+    border: 1px solid $BORDER;
+    border-radius: 2px;
+    padding: 3px 8px;
+    color: #eeeeee;
+}
+
+QPushButton:hover {
+    background: #6b6b6b;
+    border-color: #6b6b6b;
+}
+
+QPushButton:pressed {
+    background: #4a4a4a;
+    border-color: #4a4a4a;
+}
+
+QPushButton:disabled {
+    background: #4a4a4a;
+    color: #808080;
+    border-color: #4a4a4a;
+}
+
+/* Create -- the one button standing alone at the head of the toolbar
+   (see main_view.py's _build_toolbar_actions), styled a step above the
+   generic QPushButton chrome above so it reads as the row's one primary
+   action rather than blending into it: a rounder radius and an accent-
+   coloured border echoing Rig Picker's own bordered buttons. Horizontal
+   padding trimmed from 16px to 8px when the label shortened from
+   "Create from Selection" to "Create" -- the wider padding, sized for
+   the old longer label, read as excess air to either side of the short
+   one instead of breathing room. */
+QPushButton#createSelectionBtn,
+QPushButton[accentBtn="true"] {
+    background: $BORDER;
+    border: 1px solid $HIGHLIGHT;
+    border-radius: 6px;
+    padding: 5px 8px;
+    color: #eeeeee;
+}
+
+QPushButton#createSelectionBtn:hover,
+QPushButton[accentBtn="true"]:hover {
+    background: #63788a;
+    border-color: #6b9fc4;
+}
+
+QPushButton#createSelectionBtn:pressed,
+QPushButton[accentBtn="true"]:pressed {
+    background: #3f6a86;
+    border-color: #3f6a86;
+}
+
+/* Control Settings' 22px buttons (axis chips, option toggles, R resets,
+   Orient X/Y/Z): the generic 3px 8px padding above leaves a 22px button
+   4px for its letter, which squeezed the glyph. */
+QPushButton[axisToggle="true"],
+QPushButton[compactBtn="true"] {
+    padding: 0;
+}
+
+/* Control Settings' text buttons (× 0.8, Match, Mirror, Center on pivot...):
+   the generic 8px of side padding added up to a panel wider than its
+   two-column layout needs. */
+QPushButton[textBtn="true"] {
+    padding: 0 6px;
+}
+
+/* Scale/Move's X/Y/Z axis toggles -- plain checkable QPushButtons with
+   this dynamic property set (see main_view.py's scale_axis_cbs and
+   move_axis_btns). Highlight blue when checked so the selected axis (or
+   axes, for Scale's independent gates) reads at a glance. */
+QPushButton[axisToggle="true"]:checked {
+    background: $HIGHLIGHT;
+    border-color: $HIGHLIGHT;
+    color: #ffffff;
+}
+
+QPushButton[axisToggle="true"]:checked:hover {
+    background: $HIGHLIGHT;
+    border-color: $HIGHLIGHT;
+}
+
+/* Icon-only toolbar buttons: borderless, the icon carries the meaning.
+   hover and pressed are both defined on purpose — styling only one of them
+   leaves the other falling back to the native paint, which reads as a
+   different button. */
+QPushButton[toolButton="true"] {
+    background: transparent;
+    border: none;
+    border-radius: 2px;
+    padding: 0;
+    color: #bbbbbb;
+}
+
+QPushButton[toolButton="true"]:hover {
+    background: $HIGHLIGHT;
+    color: #ffffff;
+}
+
+QPushButton[toolButton="true"]:pressed {
+    background: #3f6a86;
+}
+
+QPushButton[toolButton="true"]:disabled {
+    background: transparent;
+    color: #808080;
+}
+
+/* Checkable toolButtons (the image grid's Replace name/color toggles) --
+   solid accent fill is their only state cue now that they carry no text
+   label, so it has to read clearly against the transparent/hover states
+   above. */
+QPushButton[toolButton="true"]:checked {
+    background: $HIGHLIGHT;
+    color: #ffffff;
+}
+
+QPushButton[toolButton="true"]:checked:hover {
+    background: $HIGHLIGHT;
+}
+
+QListWidget {
+    background: $BASE;
+    border: 1px solid $BASE;
+    alternate-background-color: #2e2e2e;
+    color: #c8c8c8;
+}
+
+QListWidget::item:selected {
+    background: $HIGHLIGHT;
+    color: #ffffff;
+}
+
+QListWidget::item:selected:hover {
+    background: $HIGHLIGHT;
+    color: #ffffff;
+}
+
+QListWidget::item:hover {
+    background: #3a3a3a;
+}
+
+QLineEdit {
+    background: $BASE;
+    border: 1px solid $BASE;
+    border-radius: 2px;
+    padding: 2px 4px;
+    color: #c8c8c8;
+    selection-background-color: $HIGHLIGHT;
+    selection-color: #ffffff;
+}
+
+QLineEdit:focus {
+    border-color: $HIGHLIGHT;
+}
+
+QComboBox {
+    background: $BORDER;
+    border: 1px solid $BORDER;
+    border-radius: 2px;
+    padding: 2px 6px;
+    color: #eeeeee;
+}
+
+QComboBox:hover {
+    background: #6b6b6b;
+}
+
+QComboBox QAbstractItemView {
+    background: $BASE;
+    border: 1px solid #252525;
+    color: #c8c8c8;
+    selection-background-color: $HIGHLIGHT;
+    selection-color: #ffffff;
+}
+
+/* Scale jog bar. Maya draws a flat 2px trough with NO coloured fill and a
+   pale grey handle — the blue-filled slider was this tool's own invention.
+   The centre detent is painted by _JumpToClickSlider, not here: QSS cannot
+   draw a tick at one position. */
+QSlider {
+    background: transparent;
+}
+
+QSlider::groove:horizontal {
+    background: $BASE;
+    height: 2px;
+    border-radius: 1px;
+}
+
+QSlider::handle:horizontal {
+    background: $SLIDER_HANDLE;
+    width: 9px;
+    height: 18px;
+    margin: -8px 0;
+    border-radius: 2px;
+}
+
+QSlider::handle:horizontal:hover {
+    background: #d4d4d4;
+}
+
+QSlider::sub-page:horizontal {
+    background: $BASE;
+    border-radius: 1px;
+}
+
+/* Scale/Move gate themselves off (see main_view.py's _set_axis_gate) when
+   every X/Y/Z toggle for that row is unticked -- a fully-styled QSlider
+   otherwise paints identically whether enabled or not, so without this a
+   disabled jog bar would look exactly as live as a working one. */
+QSlider::groove:horizontal:disabled {
+    background: #232323;
+}
+
+QSlider::handle:horizontal:disabled {
+    background: #6a6a6a;
+}
+
+QSlider::sub-page:horizontal:disabled {
+    background: #232323;
+}
+
+/* The image grid's thumbnail-size slider only -- filled with the
+   highlight colour up to the handle, unlike the Scale jog bar above,
+   which deliberately stays flat/fill-less to match Maya's own native
+   trough (that one has no objectName, so this rule can't reach it). */
+QSlider#thumbnailSizeSlider::sub-page:horizontal {
+    background: $HIGHLIGHT;
+    border-radius: 1px;
+}
+
+QSplitter::handle {
+    background: $WINDOW;
+}
+
+QSplitter::handle:horizontal {
+    width: 1px;
+}
+
+/* The outliner/preview splitter (groups_view.py) -- thicker than the
+   1px horizontal handle above and on purpose: that one only separates
+   two always-visible panes, while this one is the drag target for
+   resizing the shape preview, so it needs to actually be grabbable
+   and to read as draggable at rest, not just on hover. */
+QSplitter::handle:vertical {
+    height: 5px;
+    background: #3a3a3a;
+}
+
+QSplitter::handle:vertical:hover {
+    background: $HIGHLIGHT;
+}
+
+QMenuBar {
+    background: $WINDOW;
+    color: #bbbbbb;
+    border-bottom: 1px solid $WINDOW;
+}
+
+QMenuBar::item:selected {
+    background: $HIGHLIGHT;
+    color: #ffffff;
+}
+
+QMenu {
+    background: $WINDOW;
+    border: 1px solid #252525;
+    color: #bbbbbb;
+}
+
+QMenu::item:selected {
+    background: $HIGHLIGHT;
+    color: #ffffff;
+}
+
+/* A disabled item (e.g. the "Panel View" section header) must not
+   look hoverable -- override the highlight for :selected:disabled so
+   the mouse passing over it leaves it looking exactly like it does at
+   rest, not lit up like a clickable entry. */
+QMenu::item:disabled {
+    background: transparent;
+    color: #6b6b6b;
+}
+
+QMenu::separator {
+    background: $BORDER;
+    height: 1px;
+    margin: 2px 0;
+}
+
+QScrollBar:vertical {
+    background: $BASE;
+    width: 8px;
+    border: none;
+}
+
+QScrollBar::handle:vertical {
+    background: $BORDER;
+    border-radius: 4px;
+    min-height: 20px;
+}
+
+QScrollBar::handle:vertical:hover {
+    background: #6b6b6b;
+}
+
+QScrollBar::add-line:vertical,
+QScrollBar::sub-line:vertical {
+    height: 0;
+}
+
+QScrollBar:horizontal {
+    background: $BASE;
+    height: 8px;
+    border: none;
+}
+
+QScrollBar::handle:horizontal {
+    background: $BORDER;
+    border-radius: 4px;
+    min-width: 20px;
+}
+
+QScrollBar::handle:horizontal:hover {
+    background: #6b6b6b;
+}
+
+QScrollBar::add-line:horizontal,
+QScrollBar::sub-line:horizontal {
+    width: 0;
+}
+
+QLabel {
+    background: transparent;
+    color: #bbbbbb;
+}
+
+QGroupBox {
+    background: $WINDOW;
+    border: 1px solid $BORDER;
+    border-radius: 2px;
+    margin-top: 10px;
+    padding: 6px 4px 4px 4px;
+}
+
+QGroupBox::title {
+    subcontrol-origin: margin;
+    subcontrol-position: top left;
+    left: 8px;
+    padding: 0 4px;
+    color: #bbbbbb;
+    background: $WINDOW;
+}
+
+QSpinBox {
+    background: $BASE;
+    border: 1px solid $BASE;
+    border-radius: 2px;
+    padding: 2px 4px;
+    color: #c8c8c8;
+    selection-background-color: $HIGHLIGHT;
+    selection-color: #ffffff;
+}
+
+QSpinBox:focus {
+    border-color: $HIGHLIGHT;
+}
+
+/* No QCheckBox rule on purpose. Setting ANY property here switches the
+   widget to full stylesheet painting, and the indicator then needs its own
+   ::indicator rules plus an explicit check image — style it and the tick
+   disappears. Maya's native checkbox (dark $BASE box, white tick) is what
+   we want anyway, so leave it alone. */
+
+/* Dark, like the rest of the panel -- the old pale-yellow box clashed with
+   every other surface. Accent border echoes the Create button. */
+QToolTip {
+    background: $WINDOW;
+    color: #dddddd;
+    border: 1px solid $HIGHLIGHT;
+    padding: 4px 8px;
+}
+
+/* Dialogs (Remove confirmation, warnings, rename, pickers) follow the panel:
+   same dark surface, light text, and the accent-bordered button of Create.
+   The default button -- the one Enter presses -- is filled with the accent
+   so the safe choice reads first. */
+QMessageBox,
+QInputDialog,
+QFileDialog {
+    background: $WINDOW;
+}
+
+QMessageBox QLabel,
+QInputDialog QLabel {
+    color: #dddddd;
+}
+
+/* No min-width on QMessageBox labels. It was 260px, and (1) matched Qt's
+   icon label (qt_msgboxex_icon_label) as well as the text, leaving a wide
+   empty band between them, and (2) once limited to the text label it
+   switched Qt's own word-wrap decision off, so a long message was clipped
+   mid-sentence instead of wrapping. Let Qt size the box. */
+QInputDialog QLabel {
+    min-width: 260px;
+}
+
+QMessageBox QPushButton,
+QInputDialog QPushButton {
+    min-width: 76px;
+    padding: 5px 14px;
+    background: $BORDER;
+    border: 1px solid $HIGHLIGHT;
+    border-radius: 6px;
+    color: #eeeeee;
+}
+
+QMessageBox QPushButton:hover,
+QInputDialog QPushButton:hover {
+    background: #63788a;
+    border-color: #6b9fc4;
+}
+
+QMessageBox QPushButton:default,
+QInputDialog QPushButton:default {
+    background: $HIGHLIGHT;
+    border-color: #6b9fc4;
+    color: #ffffff;
+}
+
+QMessageBox QPushButton:pressed,
+QInputDialog QPushButton:pressed {
+    background: #3f6a86;
+    border-color: #3f6a86;
+}
+
+QInputDialog QLineEdit {
+    background: $BASE;
+    border: 1px solid $BASE;
+    border-radius: 2px;
+    padding: 3px 6px;
+    color: #eeeeee;
+}

@@ -2,12 +2,9 @@
 
 Maya tool for creating, replacing and managing rig control shapes (NURBS curves) with a PySide2/PySide6 UI.
 
-
-[![Test Suite](https://github.com/soyyotedigo/maya-control-tools/actions/workflows/test-maya-versions.yml/badge.svg)](https://github.com/soyyotedigo/maya-control-tools/actions/workflows/test-maya-versions.yml)
 ![Python](https://img.shields.io/badge/python-3.9%2B-blue)
 ![Maya](https://img.shields.io/badge/Maya-2022%2B-orange)
 ![UI](https://img.shields.io/badge/UI-PySide2%20%7C%20PySide6-green)
-![Tests](https://img.shields.io/badge/tests-185%20passing-brightgreen)
 
 ---
 
@@ -23,28 +20,58 @@ Riggers and animators spend hours creating or tweaking control curves by hand, a
 
 ![ControlMe demo - create/apply](docs/screenshots/control.gif)
 
-Comment:
 - You can save multiple versions of the same control with different colors to the database, then replace existing controls in your scene while preserving their behavior and connections—without breaking anything. The database is fully exportable.
 
 ### 2) Replace existing controls
 
 ![ControlMe demo - replace](docs/screenshots/replace.gif)
 
-Comment:
 - You can extract controls from existing geometry, change their colors, duplicate them, delete them, and replace existing scene controls with library shapes — all without breaking animation or connections.
+
+### 3) Extract, Combine & Join shapes
+
+<!-- TODO: Add GIF showing:
+  - Select mesh edges → Extract as custom shape
+  - Combine multiple curves into one control
+  - Inline expand/collapse sub-shapes
+-->
+
+- **Extract** shapes from mesh edges or existing curves and save to your library. **Combine** multiple curves into one multi-curve control, with inline expand/collapse in both panels. **Join** touching curves into continuous shapes, either within a combined control or across separate shapes.
+
+### 4) Mirror with auto-detection
+
+<!-- TODO: Add GIF showing:
+  - Select control with L/R name match
+  - Mirror button → automatic detection of opposite side
+  - Shape mirrored or flipped accordingly
+-->
+
+- **Mirror** across X/Y/Z axes — automatically detects `L`/`R` counterparts and mirrors between them, or flips in place if no match exists.
 
 ## What it does
 
 - **Browse** a library of 13 built-in NURBS primitives — circle, square, triangle, arrow, double arrow, cross, cube, diamond, locator, four arrow, three arrow, octahedron, and cone — with live search and QPainter-rendered previews
 - **Apply** a shape to any selected node in one click
 - **Replace** the shape on an existing control **without losing its connections, pivot, or position** — the hard part of rigging pipeline work
-- **Orient** a control's CVs in 90° steps around X / Y / Z (left-click +90°, right-click −90°)
+- **Extract shapes** from existing geometry (mesh edges, NURBS surface isoparms or existing curves) and save them as custom controls to your library
+- **Combine** multiple curves into one control (multi-curve shapes), with inline expand/collapse in both panels
+- **Join** touching curves into one continuous curve — across separate shapes, a single combined shape, or a combined control's sub-shapes; linear wireframes (even branching ones like a sphere captured per edge) are walked into a single curve without changing the silhouette
+- **Quick edits** on controls already in the scene (Control Settings): **Size** ×0.8 / ×1.25 and **Match size**; **Rot 90°** per axis (− / +); one-click **Color** presets (right-click one to change it), a free picker and **By side** (L red, R blue, centre yellow); curve **Width** 1–5; **Copy shape** from the last-selected control onto the others (names, attributes, connections, colour and pivot are kept)
+- **Fine adjust** (folded behind a chevron): the Scale / Move / Rotate sliders below
 - **Scale** a control's CVs with a live slider or manual %, gated per object-space axis (X/Y/Z), with an optional **Scale from center** mode that pivots on the control's own centroid instead of its transform pivot
+- **Move** a control's CVs along one object-space axis with a live slider or an exact distance, so a shape can be nudged off its joint without touching the transform, its pivot, or anything driving it
+- **Center on pivot** brings a shape back onto its control's pivot; **Pivot to shape** does the opposite, moving the pivot onto the shape's centre without moving anything on screen
+- **Rotate** a control's CVs by any angle around one object-space axis with a live slider or an exact angle in degrees, around its pivot or, with **Rotate from center**, its own centroid -- the transform and its pivot stay put
 - **Mirror** a control across X / Y / Z — onto its opposite-side counterpart when an `L`/`R` name match exists (rebuilding the shape when the two sides differ), otherwise flipping its own CVs in place
+- **Create** merges per-edge curves automatically: a whole mesh (e.g. a sphere) or a control made of one curve per edge is saved to the library as the fewest continuous curves (an Euler-trail walk over the welded CVs) — a 116-shape control becomes 1, and the scene control is left untouched
+- **Create** also takes a NURBS surface: its isoparms (the wireframe Maya draws on it), or only the isoparms you selected, merged into as few curves as possible -- a whole sphere becomes one
+- **Library Undo/Redo** (Edit menu, or Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z with the library list or grid focused): Join, Combine, Duplicate, Rename, Delete, colours, sub-shape edits, reorder and imports can be taken back, up to 30 steps
 - **Remove** shapes from a node, or **duplicate** a library shape
-- **Set color** via RGB override on the shape node
+- **Set color** via RGB override on the shape node (including per-curve colors on combined shapes)
 - **Save custom shapes** from your scene into a local SQLite library that persists between sessions
-- **Snapshot** every NURBS control in the scene to a JSON file and restore the shapes/colors later, in place
+- **Snapshot** every NURBS control in the scene — or just the current selection — to a JSON file and restore the shapes/colors/pivots later, in place
+- **Toggle panel visibility** (Search / Preview / Settings) via View menu, and **Expand All / Collapse All** for bulk sub-shape management
+- **Configurable Settings** for sub-shape inline-expand limits and other preferences
 
 ---
 
@@ -52,43 +79,65 @@ Comment:
 
 - Maya 2022 or newer (Python 3)
 - PySide2 or PySide6 — bundled with Maya, no install needed
-- `config.toml` at the repo root — edit this file to change settings, no Python required
 - **Zero pip installs** — uses only Maya's bundled Python (`PySide`, `sqlite3`, `maya.cmds`, `maya.api.OpenMaya`) and the standard library. Safe for locked studio pipelines.
 
 ---
 
 ## Installation
 
+There is one install location: the version-independent
+`~/Documents/maya/modules/` (or `~/maya/modules/` on macOS/Linux), so the
+tool loads in **every** Maya version. Both entry points below install to
+this same place — the only difference is whether you run one from inside
+Maya or the other from a terminal. Any leftover per-Maya-version install
+from an older ControlMe release is cleaned up along the way.
+
 ### Option A — Drag and drop (recommended, no Python required)
 
 1. Download or clone this repo anywhere on your machine
 2. Open Maya
-3. Drag `install.py` into the Maya viewport
-4. Click **OK** in the confirmation dialog
-5. Restart Maya — the **ControlMe** shelf button appears automatically
+3. Drag `install_control_me.py` into the Maya viewport
+4. An install wizard opens: it lists everything that will change or be
+   deleted before touching disk — click **Confirm & Install**
+5. Watch the progress page copy the files, then read the result summary —
+   the **ControlMe** shelf button is already on your shelf, no restart needed
 
-Installs into the version-independent `~/Documents/maya/modules/`, so the
-tool loads in **every** Maya version. Any older per-version install is removed
-automatically. No terminal or Python installation needed.
+If an existing `ControlMe.mod` in the target folder was written by a
+different application, the wizard refuses outright — there is no confirm
+option for that case, since overwriting a `.mod` you don't own is never
+safe.
+
+**To uninstall**, drag `install_control_me.py` in again — the same wizard
+shows an **Uninstall** button whenever there is something installed
+(current or a legacy per-version leftover). It asks for confirmation, then
+removes the module, the shelf button, and any legacy `userSetup.py` line;
+your shape library and logs are never touched. There is no separate
+uninstaller file to drag in.
 
 ---
 
-### Option B — Command line (for developers)
+### Option B — Command line
 
-Requires Python to be available in your terminal (separate from Maya).
+Requires Python to be available in your terminal (separate from Maya). This
+path is non-interactive — text output only, no Qt.
 
 ```bash
-# global install — loads in all Maya versions
-python install_module.py
-
-# or install for a single Maya version instead
-python install_module.py --maya 2025
+python install_control_me.py                       # install (global, all Maya versions)
+python install_control_me.py --modules-dir PATH    # a studio share, instead of your own Maya dir
+python install_control_me.py --list                # what is installed, everywhere
+python install_control_me.py --dry-run             # rehearse, write nothing
+python install_control_me.py --purge               # also remove leftover per-version installs
+python install_control_me.py --uninstall           # remove the module (non-interactive)
+python install_control_me.py --activate VERSION    # point .mod at an already-installed version
 ```
 
-By default installs ControlMe as a proper Maya module (`.mod`) under the
-version-independent `~/maya/modules/` (or `~/Documents/maya/modules/` on
-Windows). Pass `--maya <version>` for a per-version install under
-`~/Documents/maya/<version>/modules/`.
+**`--modules-dir PATH`** is the studio answer: install once onto a share
+that `MAYA_MODULE_PATH` points at, and every artist gets it without anyone
+installing anything. It needs no Maya, so it runs from a provisioning script.
+
+`--list`, `--uninstall` and `--activate` all sweep both the global modules
+dir and any legacy per-Maya-version ones, purely for visibility and cleanup
+— a fresh install never targets a per-version folder itself.
 
 ---
 
@@ -96,148 +145,20 @@ Windows). Pass `--maya <version>` for a per-version install under
 
 Once installed, click the **ControlMe** button on the Maya shelf.
 
-To launch manually from the Script Editor (Python tab):
+To launch manually from the Script Editor (Python tab), when ControlMe is
+already installed as a module — the `.mod` file has put it on `sys.path`:
 
 ```python
-import runpy, sys
-sys.path.insert(0, "/path/to/maya-control-tools")
-runpy.run_path("main.py")
+from control_me.launcher import reload
+print(reload())
 ```
 
-Or paste the contents of `main.py` directly into the Script Editor — the script re-runs fresh on every execution.
+Re-run this at any time to hot-reload code changes — no Maya restart
+needed. Maya keeps Script Editor tabs between sessions, so this gets pasted
+once and stays there.
 
 ---
 
-## Project structure
+## Changelog
 
-```
-maya-control-tools/
-├── main.py                  # Script Editor entry point (hot-reload safe)
-├── config.toml              # User-editable settings (version, logging, cache)
-├── install.py               # Drag-and-drop installer for Maya viewport
-├── install_module.py        # CLI installer — writes .mod file
-├── app/
-│   ├── compat.py            # PySide2/PySide6 abstraction + headless test stub
-│   ├── config.py            # TOML loader — exports VERSION, WINDOW_TITLE, etc.
-│   ├── logger.py            # Rotating file + console logging
-│   ├── paths.py             # Repo-root path resolution
-│   ├── core/
-│   │   ├── control.py           # Maya curve operations (apply, replace, color)
-│   │   ├── control_creation.py  # Control creation pipeline
-│   │   ├── operations.py        # High-level shape operations
-│   │   ├── shape_data.py        # Shape data containers
-│   │   ├── shape_service.py     # Service layer between UI and core
-│   │   ├── shapes.py            # Built-in shape library (CV point data)
-│   │   └── om2_utils.py         # OpenMaya 2 helpers
-│   ├── database/
-│   │   └── manager.py       # SQLite persistence for custom shapes
-│   ├── models/
-│   │   └── search.py        # Substring search helper
-│   ├── styles/              # QSS stylesheets
-│   ├── icons/               # UI icons
-│   └── views/
-│       ├── main_view.py     # Main window — wires everything together
-│       ├── groups_view.py   # Left panel: shape outliner with live search
-│       ├── images_view.py   # Right panel: icon grid with QPainter previews
-│       └── widgets.py       # Shared primitives (AbstractWidget, ColorSwatch)
-├── module/
-│   ├── ControlMe.mod        # Maya module descriptor
-│   └── scripts/
-│       └── userSetup.py     # Auto-loads shelf on Maya startup
-├── scripts/
-│   ├── run_maya_tests.sh    # Run Maya integration tests via mayapy (Linux/macOS/Git Bash)
-│   └── run_maya_tests.bat   # Run Maya integration tests via mayapy (Windows cmd)
-└── tests/
-    ├── test_search.py
-    ├── test_database.py
-    ├── test_control.py
-    ├── test_operations.py
-    ├── test_control_creation.py
-    ├── test_shape_service.py
-    ├── test_main_view.py
-    ├── test_views_ui.py     # Qt UI tests (headless via compat stub)
-    └── maya/                # Real Maya integration tests (require mayapy)
-```
-
----
-
-## Architecture highlights
-
-```mermaid
-%%{init: {'flowchart': {'curve': 'linear'}}}%%
-flowchart TD
-    A["main_view.py (UI)<br/>PySide2/6 via app/compat.py"] --> B["ShapeService"]
-    B --> C["core/ (control, operations, shapes)"]
-    C --> D["maya.cmds / OpenMaya"]
-    C --> E["database/manager.py (SQLite + schema versioning)"]
-```
----
-
-- **Compat layer** — `app/compat.py` auto-selects PySide2, PySide6, or a headless test stub; all views import Qt bindings from here, never directly from PySide
-- **Central config** — `config.toml` → `app/config.py`; version, title, logging, and cache settings in one place, no Python editing needed
-- **Strategy pattern** — search is pluggable (`ContainsStrategy`, `StartsWithStrategy`, `EndsWithStrategy`)
-- **Service layer** — `shape_service.py` sits between the UI and `core/`; views never call Maya directly
-- **AbstractWidget** — enforces `create_widgets / create_layout / create_connections` across all panels
-- **QPainter previews** — shape thumbnails rendered procedurally from CV data, no external images needed
-- **SQLite library** — built-in shapes seeded on first run; custom shapes persist between sessions
-- **Rotating log** — `app/logger.py` writes to a capped log file next to the repo; configurable via `config.toml`
-
----
-
-## Skills demonstrated
-
-This project is a portfolio piece for pipeline TD work. It showcases:
-
-- **Cross-version Maya compatibility** via a PySide2/PySide6 abstraction layer (`app/compat.py`) — one codebase runs on Maya 2022–2026
-- **Testable architecture** — MVP + service layer, so UI and Maya runtime can be mocked independently (86 unit/UI tests run without Maya)
-- **Production hygiene** — rotating logs, SQLite schema migrations with a version counter, TOML-driven config, no hard-coded values
-- **Deployment discipline** — proper Maya `.mod` packaging via `install_module.py`, drag-and-drop installer for artists, zero external dependencies
-- **CI pipeline** — unit, UI (headless Qt), and real Maya runtime tests run in separate GitHub Actions jobs across Maya 2022–2026 Docker images
-
----
-
-## Running tests
-
-```bash
-cd maya-control-tools
-pip install pytest
-pytest tests/ --ignore=tests/maya
-```
-
-Current test layers:
-
-- `tests/test_search.py`, `tests/test_database.py`, `tests/test_control.py`, `tests/test_operations.py`, `tests/test_control_creation.py`, `tests/test_shape_service.py`: unit tests with Maya mocked
-- `tests/test_views_ui.py`: Qt UI tests for `OutlinerWidget` and `ImageView`
-- `tests/maya/`: real Maya integration tests run with `mayapy`
-
-Run unit tests only:
-
-```bash
-pytest tests --ignore=tests/maya --ignore=tests/test_views_ui.py -q
-```
-
-Run UI tests headless:
-
-```bash
-QT_QPA_PLATFORM=offscreen pytest tests/test_views_ui.py -q
-```
-
-Run real Maya integration tests locally:
-
-```bash
-# Linux / macOS / Git Bash
-bash scripts/run_maya_tests.sh
-
-# Windows cmd
-scripts\run_maya_tests.bat
-```
-
-GitHub Actions runs the suite in three groups:
-
-- unit tests on standard Python
-- UI tests on standard Python with PySide6
-- Maya integration tests in Docker against Maya 2022, 2023, 2024, 2025, and 2026 images when available
-
-This keeps failures isolated instead of mixing pure Python, Qt, and real Maya runtime checks in one job.
-
----
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each release.

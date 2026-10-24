@@ -4,6 +4,7 @@
 *.pyd
 *.db
 *.psd
+.coverage
 temp/
 .env
 .venv/
@@ -12,4 +13,16 @@ dist/
 build/
 .idea/
 .vscode/
-app/icons/_originals_backup/
+control_me/resources/icons/_originals_backup/
+
+# auto_export_icons.jsx appends here when Photoshop's Script Events Manager
+# runs it on Save — a per-machine diagnostic log, not project history.
+design/icons/_photoshop_export.log
+
+# Design canvas: the .dc.html artboards are the source, the seeded page is a
+# 2.5 MB build artifact (it embeds the canvas editor) — regenerate it with
+# the design skill's seed-canvas helper instead of committing it.
+design/control-settings-panel.html
+
+
+.claude/skills/

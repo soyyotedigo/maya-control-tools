@@ -1,2 +1,49 @@
+# Project metadata and tool configuration.
+#
+# [project].version is the canonical application version. Maya 2022-2024 ship
+# Python < 3.11 (no tomllib), so the runtime reads control_me.__version__
+# instead of parsing this file; tests/test_project_metadata.py enforces that
+# both declarations stay identical. Bump them together on every change.
+#
+# No [build-system] on purpose: the tool is distributed as a Maya module
+# (see module/ControlMe.mod), never `pip install`-ed. [tool.ruff]'s
+# target-version below records the real constraint -- Maya 2022 ships Python
+# 3.7, Maya 2025+ ships 3.11 -- for tooling only.
+
+[project]
+name = "control-me"
+version = "1.118.3"
+description = "A Maya rig control shape library manager."
+readme = "README.md"
+requires-python = ">=3.7"
+authors = [{ name = "Cesar Daniel Franco" }]
+keywords = ["maya", "rigging", "animation", "controls", "autodesk"]
+
+[project.urls]
+Repository = "https://github.com/soyyotedigo/maya-control-tools-dev"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "maya: requires a live Maya/mayapy session (run with `mayapy -m pytest tests/maya -v`); excluded by default from a plain `pytest tests/` run outside Maya since collect_ignore skips tests/maya entirely in that case, but selectable with `-m maya` / `-m \"not maya\"` under mayapy.",
+]
+
+[tool.ruff]
+target-version = "py37"
+line-length = 100
+
+[tool.ruff.lint]
+# Keep this to genuinely useful, low-noise checks for a first pass on an
+# existing codebase — expand once the initial backlog is clean.
+select = ["E", "F", "W", "I"]
+ignore = [
+    "E501",  # line-length is a soft target here (docstrings, URLs); ruff format handles code lines
+    "E702",  # deliberate compact/aligned widget-setup style in control_me/views/widgets.py
+    "E402",  # legitimate sys.path.insert-then-import bootstrap in install scripts and tests/maya/conftest.py
+]
+
+[tool.mypy]
+python_version = "3.10"
+ignore_missing_imports = true  # maya.*, PySide2/6 have no stubs available
+warn_unused_ignores = true
+exclude = ["module/", "docs/"]
