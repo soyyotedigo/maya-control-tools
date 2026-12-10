@@ -63,8 +63,8 @@ def create_control_from_edges(edges: list[str]) -> tuple[Control, list[dict]]:
                 )
                 continue
 
-        cmds.delete(curve_node, constructionHistory=True)
-        for sh in (cmds.listRelatives(curve_node, shapes=True) or []):
+        _cut_from_mesh(curve_node)
+        for sh in (cmds.listRelatives(curve_node, shapes=True, fullPath=True) or []):
             cmds.parent(sh, transform, relative=True, shape=True)
         cmds.delete(curve_node)
         succeeded += 1
@@ -76,6 +76,24 @@ def create_control_from_edges(edges: list[str]) -> tuple[Control, list[dict]]:
     ctrl, shapes_data = _finish_created_control(transform)
     log.debug("create_control_from_edges: created %r with %d shape(s)", transform, len(shapes_data))
     return ctrl, shapes_data
+
+
+def _cut_from_mesh(curve_node: str) -> None:
+    """Freeze a ``polyToCurve`` result and delete the node that drives it,
+    leaving the mesh it was read from exactly as it was.
+
+    The usual ``cmds.delete(curve, constructionHistory=True)`` must not be
+    used here: Aztek's walks on up the history past the polyEdgeToCurve
+    node and deletes the source mesh's shape too -- Create from edges
+    destroyed the user's mesh. Cutting the one input connection keeps the
+    curve as last evaluated, in Maya and in Aztek.
+    """
+    for shape in cmds.listRelatives(curve_node, shapes=True, fullPath=True) or []:
+        inputs = cmds.listConnections(
+            f"{shape}.create", plugs=True, source=True, destination=False) or []
+        for plug in inputs:
+            cmds.disconnectAttr(plug, f"{shape}.create")
+            cmds.delete(plug.split(".", 1)[0])
 
 
 # Segments per span when an isoparm is traced as a polyline: enough that a
@@ -130,7 +148,7 @@ def create_control_from_isoparms(isoparms: list[str]) -> tuple[Control, list[dic
     transform = cmds.createNode("transform", name="ctrl_tmp")
     for path in paths:
         crv = om2_utils.create_nurbs_curve(path, [float(i) for i in range(len(path))], 1)
-        for sh in (cmds.listRelatives(crv, shapes=True) or []):
+        for sh in (cmds.listRelatives(crv, shapes=True, fullPath=True) or []):
             cmds.parent(sh, transform, relative=True, shape=True)
         cmds.delete(crv)
 
@@ -224,7 +242,7 @@ def _add_merged_edge_curves(edges: list[str], transform: str) -> None:
                 points_by_mesh[mesh] = om2_utils.get_mesh_world_points(mesh)
             points.append(points_by_mesh[mesh][vtx])
         crv = om2_utils.create_nurbs_curve(points, [float(i) for i in range(len(points))], 1)
-        for sh in (cmds.listRelatives(crv, shapes=True) or []):
+        for sh in (cmds.listRelatives(crv, shapes=True, fullPath=True) or []):
             cmds.parent(sh, transform, relative=True, shape=True)
         cmds.delete(crv)
 
@@ -292,7 +310,7 @@ def drop_controls_at_origin(shapes: list[dict]) -> list[str]:
             cx = (bb[0] + bb[3]) / 2.0
             cy = (bb[1] + bb[4]) / 2.0
             cz = (bb[2] + bb[5]) / 2.0
-            for sh in (cmds.listRelatives(node, shapes=True) or []):
+            for sh in (cmds.listRelatives(node, shapes=True, fullPath=True) or []):
                 cmds.move(
                     -cx, -cy, -cz, f"{sh}.cv[*]",
                     relative=True, worldSpace=True,

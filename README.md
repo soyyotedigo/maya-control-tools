@@ -2,7 +2,7 @@
 
 Maya tool for creating, replacing and managing rig control shapes (NURBS curves) with a PySide2/PySide6 UI.
 
-![Python](https://img.shields.io/badge/python-3.9%2B-blue)
+![Python](https://img.shields.io/badge/python-3.7%2B-blue)
 ![Maya](https://img.shields.io/badge/Maya-2022%2B-orange)
 ![UI](https://img.shields.io/badge/UI-PySide2%20%7C%20PySide6-green)
 
@@ -16,43 +16,91 @@ Riggers and animators spend hours creating or tweaking control curves by hand, a
 
 ## Quick demo
 
-### 1) Create / apply controls
+Recorded in Maya 2027 on a simple FK robot rig built for these demos.
 
-![ControlMe demo - create/apply](docs/screenshots/control.gif)
+### Replace a control, keep the rig
 
-- You can save multiple versions of the same control with different colors to the database, then replace existing controls in your scene while preserving their behavior and connections—without breaking anything. The database is fully exportable.
+![Replace: the wrist controls become cubes, and the rig still drives them](docs/screenshots/demo-01-replace.gif)
 
-### 2) Replace existing controls
+Select controls and double-click a library shape. Only the curves change:
+names, connections, pivots, colours and animation stay, so the rig keeps
+working.
 
-![ControlMe demo - replace](docs/screenshots/replace.gif)
+### Create a control from mesh edges
 
-- You can extract controls from existing geometry, change their colors, duplicate them, delete them, and replace existing scene controls with library shapes — all without breaking animation or connections.
+![Create: an edge loop on the torso becomes a control and a new library shape](docs/screenshots/demo-02-create-from-edges.gif)
 
-### 3) Extract, Combine & Join shapes
+Pick an edge loop (or faces, vertices, a whole mesh, NURBS isoparms or
+curves) and click **Create**. You get a control that hugs the body, and the
+shape is saved to your library.
 
-<!-- TODO: Add GIF showing:
-  - Select mesh edges → Extract as custom shape
-  - Combine multiple curves into one control
-  - Inline expand/collapse sub-shapes
--->
+### Mirror to the other side
 
-- **Extract** shapes from mesh edges or existing curves and save to your library. **Combine** multiple curves into one multi-curve control, with inline expand/collapse in both panels. **Join** touching curves into continuous shapes, either within a combined control or across separate shapes.
+![Mirror: the left control is reshaped, and Mirror gives the right one the same shape, mirrored](docs/screenshots/demo-04-mirror.gif)
 
-### 4) Mirror with auto-detection
+Reshape one side and click **Mirror**. ControlMe finds the opposite control
+from the `L`/`R` side tokens in its name and gives it the same shape,
+mirrored; with no counterpart it flips the shape in place.
 
-<!-- TODO: Add GIF showing:
-  - Select control with L/R name match
-  - Mirror button → automatic detection of opposite side
-  - Shape mirrored or flipped accordingly
--->
+### Combine shapes into one control
 
-- **Mirror** across X/Y/Z axes — automatically detects `L`/`R` counterparts and mirrors between them, or flips in place if no match exists.
+![Combine: a circle and a four-way arrow become one multi-curve shape on the hips control](docs/screenshots/demo-09-combine.gif)
+
+Select library shapes and **Combine** them into one multi-curve shape.
+**Join** welds touching curves into one continuous curve.
+
+<details>
+<summary><b>More demos</b>: create from a surface, colour, size and rotate,
+fine adjust, copy shape, scene snapshots</summary>
+
+### Create from a NURBS surface
+
+![Create from a NURBS sphere](docs/screenshots/demo-03-create-from-surface.gif)
+
+A surface becomes as few curves as possible: a whole sphere is one curve.
+
+### Colour and curve width
+
+![Colour presets, By side and curve width](docs/screenshots/demo-05-color.gif)
+
+One-click colour presets, **By side** (left red, right blue, the centre
+keeps its colour) and curve width 1-5.
+
+### Size and Rot 90°
+
+![Size x1.25 and Rot 90 on the head control](docs/screenshots/demo-06-size-rotate.gif)
+
+Only the CVs change: the transform, its pivot and its animation are never
+touched.
+
+### Fine adjust
+
+![Scale, Move and Rotate bars on the body control](docs/screenshots/demo-07-fine-adjust.gif)
+
+Scale, Move and Rotate a control's shape live, per axis, with the bars or
+exact values.
+
+### Copy shape
+
+![Copy one control's shape onto both arm chains](docs/screenshots/demo-08-copy-shape.gif)
+
+Get one control right, select the others and that one last, and click
+**Copy shape**. Names, colours, pivots and keys stay.
+
+### Scene snapshots
+
+![Save and load every control's shape and colour](docs/screenshots/demo-10-snapshot.gif)
+
+**File > Save Scene Controls** writes every control's shape and colour to a
+file; **Load Scene Controls** puts them back, in place.
+
+</details>
 
 ## What it does
 
 - **Browse** a library of 13 built-in NURBS primitives — circle, square, triangle, arrow, double arrow, cross, cube, diamond, locator, four arrow, three arrow, octahedron, and cone — with live search and QPainter-rendered previews
 - **Apply** a shape to any selected node in one click
-- **Replace** the shape on an existing control **without losing its connections, pivot, or position** — the hard part of rigging pipeline work
+- **Replace** the shape on an existing control **without losing its connections, pivot, or position** — the hard part of rigging pipeline work. What the rig hangs on the curves (an IK/FK switch's visibility, custom attributes) stays, even when the new shape has more or fewer curves; a control whose curve is itself part of the rig (deformed, or a blendShape target) is skipped and listed in the Script Editor
 - **Extract shapes** from existing geometry (mesh edges, NURBS surface isoparms or existing curves) and save them as custom controls to your library
 - **Combine** multiple curves into one control (multi-curve shapes), with inline expand/collapse in both panels
 - **Join** touching curves into one continuous curve — across separate shapes, a single combined shape, or a combined control's sub-shapes; linear wireframes (even branching ones like a sphere captured per edge) are walked into a single curve without changing the silhouette
@@ -65,19 +113,21 @@ Riggers and animators spend hours creating or tweaking control curves by hand, a
 - **Mirror** a control across X / Y / Z — onto its opposite-side counterpart when an `L`/`R` name match exists (rebuilding the shape when the two sides differ), otherwise flipping its own CVs in place
 - **Create** merges per-edge curves automatically: a whole mesh (e.g. a sphere) or a control made of one curve per edge is saved to the library as the fewest continuous curves (an Euler-trail walk over the welded CVs) — a 116-shape control becomes 1, and the scene control is left untouched
 - **Create** also takes a NURBS surface: its isoparms (the wireframe Maya draws on it), or only the isoparms you selected, merged into as few curves as possible -- a whole sphere becomes one
-- **Library Undo/Redo** (Edit menu, or Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z with the library list or grid focused): Join, Combine, Duplicate, Rename, Delete, colours, sub-shape edits, reorder and imports can be taken back, up to 30 steps
+- **Library Undo/Redo** (Edit menu, or Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z with the library list or grid focused): Join, Combine, Duplicate, Rename, Delete, colours, sub-shape edits, reorder and imports can be taken back, up to 30 steps. If a script or another Maya changed the library in the meantime, Undo refuses with a message rather than erase that change, and the undo history starts over
 - **Remove** shapes from a node, or **duplicate** a library shape
 - **Set color** via RGB override on the shape node (including per-curve colors on combined shapes)
 - **Save custom shapes** from your scene into a local SQLite library that persists between sessions
 - **Snapshot** every NURBS control in the scene — or just the current selection — to a JSON file and restore the shapes/colors/pivots later, in place
 - **Toggle panel visibility** (Search / Preview / Settings) via View menu, and **Expand All / Collapse All** for bulk sub-shape management
+- **Preview rotation memory**: the rotatable preview reopens each shape at the camera angle you last left it at
 - **Configurable Settings** for sub-shape inline-expand limits and other preferences
+- Size, Rotate, Scale, Move and Center on pivot **grey out** when the Maya selection has no curve to act on
 
 ---
 
 ## Requirements
 
-- Maya 2022 or newer (Python 3)
+- Maya 2022 or newer (Python 3), or Aztek 2025 (a Maya-based application)
 - PySide2 or PySide6 — bundled with Maya, no install needed
 - **Zero pip installs** — uses only Maya's bundled Python (`PySide`, `sqlite3`, `maya.cmds`, `maya.api.OpenMaya`) and the standard library. Safe for locked studio pipelines.
 
@@ -91,6 +141,11 @@ tool loads in **every** Maya version. Both entry points below install to
 this same place — the only difference is whether you run one from inside
 Maya or the other from a terminal. Any leftover per-Maya-version install
 from an older ControlMe release is cleaned up along the way.
+
+A Maya-based application with its own user folder, such as Aztek
+(`~/Documents/aztek/`), gets ControlMe in *its* `modules` folder when you
+drag the installer into it: the installer asks the running application
+where it reads modules from.
 
 ### Option A — Drag and drop (recommended, no Python required)
 
@@ -156,6 +211,28 @@ print(reload())
 Re-run this at any time to hot-reload code changes — no Maya restart
 needed. Maya keeps Script Editor tabs between sessions, so this gets pasted
 once and stays there.
+
+---
+
+## Scripting
+
+Everything a pipeline step needs is in `control_me.api`. None of it needs
+the window open, so it runs the same in a `mayapy` batch as in the Script
+Editor:
+
+```python
+import maya.cmds as cmds
+import control_me.api as cm
+
+cm.create("circle")                  # -> 'Circle_CTRL', at the origin
+cmds.select("arm_L_ctl", "arm_R_ctl")
+cm.replace("cube")                   # -> 2, connections kept
+cm.save_snapshot("controls.json")    # every control's shapes, colors and pivot
+```
+
+See [docs/scripting-api.md](docs/scripting-api.md) for every function,
+including sharing the library as JSON and restoring a rig's controls after a
+rebuild.
 
 ---
 

@@ -1,5 +1,12 @@
 """Shape replacement — swap a control's curve shape with a library shape,
 preserving its size, offset, and orientation.
+
+The control's own curve shape nodes are kept and only their geometry is
+rewritten. In a rig the shape is more than a drawing: an IK/FK switch hides
+a control by driving its shape's ``visibility``, a control box drives
+``overrideVisibility``, and builders hang attributes on it. Deleting the
+shape and parenting a new one cut all of that, and Maya then also deleted
+the utility nodes (``reverse``...) that fed nothing else.
 """
 from __future__ import annotations
 
@@ -8,6 +15,8 @@ import maya.cmds as cmds
 from control_me.logging_config import log
 from control_me.maya import color, om2_utils
 from control_me.maya.control import Control, list_curve_shapes
+from control_me.maya.curve_swap import CurveIsDriven, driven_reason, swap_curves
+from control_me.maya.operations import _cv_io
 from control_me.maya.operations._geometry import ORIENT, flat_axis
 from control_me.maya.operations._selection import selected_transforms
 from control_me.maya.operations.mirror import side_of
@@ -90,10 +99,25 @@ def replace_control(
     The new curve shapes are named after the final transform (see
     ``_name_shapes_after``).
 
+    The control's curve shape nodes are kept, with their connections and
+    custom attrs; only their geometry changes. A library shape with more
+    curves adds shapes that copy the first one's presentation (visibility
+    and its drivers, display, custom attrs); one with fewer removes the
+    extra shapes, leaving the nodes that drove them in place.
+
     Returns:
         The final Maya transform node name (may differ from *node* when
         ``replace_name=True`` and the node was successfully renamed).
+
+    Raises:
+        CurveIsDriven: the control's curves are deformed or their CVs are
+            driven, or a curve the replace would remove feeds another node.
+            Nothing has changed when it raises.
     """
+    reason = driven_reason(cmds, node)
+    if reason:
+        raise CurveIsDriven(reason)
+
     # ── 0. Capture existing color override so we can restore it after swap ──
     # Read ALL override attrs (not just RGB) so index-based colors (the
     # standard Maya integer palette) are preserved as well as RGB overrides.
@@ -178,21 +202,24 @@ def replace_control(
         cmds.scale(factor, factor, factor, temp_node)
         cmds.makeIdentity(temp_node, apply=True, t=1, r=1, s=1, n=0)
 
-    # ── 5. Swap shapes ────────────────────────────────────────────────────
+    # ── 5. Swap the curves, keeping the control's own shape nodes ─────────
     # Curves only: the analysis above looked at curves, and a transform that
     # also carries a mesh (or any other shape) must keep it.
-    old_shapes = list_curve_shapes(cmds, node)
-    if old_shapes:
-        cmds.delete(old_shapes)
-    for sh in (cmds.listRelatives(temp_node, shapes=True, fullPath=True) or []):
-        cmds.parent(sh, node, relative=True, shape=True)
+    new_curves = list_curve_shapes(cmds, temp_node)
+    new_colors = [color.read_override_color(sh) for sh in new_curves]
+    try:
+        swap_curves(cmds, node, new_curves)
+    except CurveIsDriven:
+        cmds.delete(temp_node)
+        raise
     cmds.delete(temp_node)
 
     # Restore old object-space center so the shape sits where the original was.
     ocx, ocy, ocz = old_center
     if abs(ocx) > 1e-4 or abs(ocy) > 1e-4 or abs(ocz) > 1e-4:
-        for sh in (list_curve_shapes(cmds, node)):
-            cmds.move(ocx, ocy, ocz, f"{sh}.cv[*]", relative=True, objectSpace=True)
+        # By hand, not cmds.move: Aztek's object-space move of CVs goes in
+        # another direction on a rotated control (see _cv_io).
+        _cv_io.offset_cvs(cmds, list_curve_shapes(cmds, node), old_center)
 
     # Note: deliberately NOT calling cmds.xform(node, centerPivots=True) here.
     # The transform's pivot is a user-owned property — a shape swap must not
@@ -202,9 +229,17 @@ def replace_control(
     # ── 6. Apply color ────────────────────────────────────────────────────
     # Curves only, so a mesh sharing the transform is never recoloured.
     from control_me.model.shape_data import decode_color
+    # The kept shapes still carry their old colour, so each curve takes the
+    # library curve's own colour or has its colour cleared -- never by
+    # turning the override off when it also hides or templates the curve.
     new_shapes = list_curve_shapes(cmds, node)
     if replace_color:
         _clear_transform_color(node)
+        for sh, curve_color in zip(new_shapes, new_colors):
+            if curve_color:
+                color.apply_override_color([sh], curve_color)
+            else:
+                color.clear_override_color([sh])
         rgb_color = decode_color(shape.get("color"))
         if rgb_color:
             color.set_override_rgb(new_shapes, rgb_color)
@@ -215,7 +250,7 @@ def replace_control(
     else:
         # The control had no colour: drop the per-curve colours a combined
         # library shape brings with it.
-        color.reset_override(new_shapes)
+        color.clear_override_color(new_shapes)
 
     # ── 7. Optionally rename the transform to match the library label ─────
     reasons = _rig_name_reasons(node) if replace_name else []
@@ -272,7 +307,9 @@ def replace_controls_in_selection(
 
     Returns:
         The number of transforms that were replaced (``0`` when nothing
-        was selected — caller can show a warning).
+        was selected — caller can show a warning). A control whose curves
+        the rig drives (``CurveIsDriven``) is skipped with a warning and
+        not counted.
     """
     # long=True: several selected controls can share the same leaf name
     # (e.g. mirrored/duplicated rig hierarchies), which makes a short name
@@ -281,16 +318,24 @@ def replace_controls_in_selection(
     if not sel:
         return 0
     final_sel: list[str] = []
+    replaced = 0
     with undo_chunk("Replace Control"):
         for node in sel:
-            final_node = replace_control(
-                node, shape,
-                replace_name=replace_name,
-                replace_color=replace_color,
-            )
+            try:
+                final_node = replace_control(
+                    node, shape,
+                    replace_name=replace_name,
+                    replace_color=replace_color,
+                )
+            except CurveIsDriven as reason:
+                log.warning("Replace: skipped %r -- %s; replacing it would "
+                            "break the rig.", node.rpartition("|")[2], reason)
+                final_sel.append(node)
+                continue
             final_sel.append(final_node)
+            replaced += 1
         # Control.create_from_db auto-selects the temp node; deleting it
         # clears the selection. Restore so subsequent scale/rotate ops
         # operate on the new controls.
         cmds.select(final_sel)
-    return len(sel)
+    return replaced

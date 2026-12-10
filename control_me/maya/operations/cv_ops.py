@@ -8,6 +8,7 @@ import maya.cmds as cmds
 
 from control_me.logging_config import log
 from control_me.maya.control import list_curve_shapes
+from control_me.maya.operations import _cv_io
 from control_me.maya.operations._selection import selected_transforms
 from control_me.maya.operations.undo import (
     close_undo_chunk,
@@ -50,21 +51,9 @@ def rotate_control_cvs(node: str, axis: str, degrees: float = 90.0,
         axis:    Rotation axis: ``'x'``, ``'y'``, or ``'z'``.
         degrees: Amount to rotate (default 90°).
     """
-    rx = degrees if axis == "x" else 0.0
-    ry = degrees if axis == "y" else 0.0
-    rz = degrees if axis == "z" else 0.0
-
-    shapes = list_curve_shapes(cmds, node)
-    if not shapes:
-        log.warning("rotate_control_cvs: no nurbsCurve shapes on %r", node)
-        return
-    shapes = _skip_seen(shapes, seen)
-
-    for sh in shapes:
-        cvs = cmds.ls(f"{sh}.cv[*]", flatten=True) or []
-        if cvs:
-            cmds.rotate(rx, ry, rz, cvs, objectSpace=True, relative=True)
-
+    # Turned about the rotate pivot -- where Maya's own ``rotate`` of the
+    # CVs turns them -- by hand, not with that command: see _cv_io.
+    rotate_control_cvs_around(node, axis, degrees, seen=seen)
     log.debug("rotate_control_cvs: %r rotated %.0f° on %s", node, degrees, axis.upper())
 
 
@@ -100,10 +89,13 @@ def scale_control_cvs(node: str, factor: float, axes: str = "xyz",
     if from_center:
         _scale_shapes_about_centroid(shapes, (sx, sy, sz))
     else:
+        # About the scale pivot, where Maya's own ``scale`` of the CVs
+        # scales them -- by hand, not with that command: see _cv_io.
+        pivot = _object_pivot(node, "scalePivot")
         for sh in shapes:
-            cvs = cmds.ls(f"{sh}.cv[*]", flatten=True) or []
-            if cvs:
-                cmds.scale(sx, sy, sz, cvs, objectSpace=True, relative=True)
+            _write_cvs(sh, [tuple(c + (v - c) * k
+                                  for v, c, k in zip(p, pivot, (sx, sy, sz)))
+                            for p in _read_cvs(sh)])
 
     log.debug("scale_control_cvs: %r scaled by %.4f on %s (center=%s)",
               node, factor, (axes or "none").upper(), from_center)
@@ -111,27 +103,19 @@ def scale_control_cvs(node: str, factor: float, axes: str = "xyz",
 
 def _read_cvs(shape: str, world_space: bool = False
                ) -> List[Tuple[float, float, float]]:
-    """Every CV position of ``shape`` in one ``xform`` query.
-
-    Same count and order as ``ls(shape.cv[*], flatten=True)`` -- a periodic
-    curve's overlapping CVs are left out, unlike ``MFnNurbsCurve.cvPositions``.
-    Measured in Maya 2026 on a 200-CV curve: 0.45 ms, against 6.9 ms for one
-    query per CV.
-    """
-    space = {"worldSpace": True} if world_space else {"objectSpace": True}
-    flat = cmds.xform(f"{shape}.cv[*]", query=True, translation=True,
-                      **space) or []
-    return [(flat[i], flat[i + 1], flat[i + 2]) for i in range(0, len(flat) - 2, 3)]
+    return _cv_io.read_cvs(cmds, shape, world_space)
 
 
 def _write_cvs(shape: str, positions: Sequence[Sequence[float]]) -> None:
-    """Set every CV of ``shape`` to ``positions`` (object space) in one
-    undoable ``setAttr`` -- 6.3 ms against 15.4 ms per-CV ``xform`` on a
-    200-CV curve. Maya keeps a periodic curve's overlapping CVs in step."""
-    if not positions:
-        return
-    flat = [v for p in positions for v in p]
-    cmds.setAttr(f"{shape}.cv[0:{len(positions) - 1}]", *flat)
+    _cv_io.write_cvs(cmds, shape, positions)
+
+
+def _object_pivot(node: str, which: str) -> Tuple[float, float, float]:
+    return _cv_io.object_pivot(cmds, node, which)
+
+
+def _offset_cvs(shapes: List[str], delta: Sequence[float]) -> None:
+    _cv_io.offset_cvs(cmds, shapes, delta)
 
 
 def _scale_shapes_about_centroid(shapes: list[str],
@@ -391,10 +375,7 @@ def move_control_cvs(node: str, distance: float, axes: str = "x",
         return
     shapes = _skip_seen(shapes, seen)
 
-    for sh in shapes:
-        cvs = cmds.ls(f"{sh}.cv[*]", flatten=True) or []
-        if cvs:
-            cmds.move(dx, dy, dz, cvs, objectSpace=True, relative=True)
+    _offset_cvs(shapes, (dx, dy, dz))
 
     log.debug("move_control_cvs: %r moved %.4f on %s", node, distance, axes.upper())
 
@@ -435,34 +416,19 @@ def center_control_cvs_on_pivot(node: str) -> bool:
         log.warning("center_control_cvs_on_pivot: no nurbsCurve shapes on %r", node)
         return False
 
-    shape_cvs: Dict[str, List[str]] = {}
-    sums = [0.0, 0.0, 0.0]
-    total = 0
-    for sh in shapes:
-        cvs = cmds.ls(f"{sh}.cv[*]", flatten=True) or []
-        shape_cvs[sh] = cvs
-        for cv in cvs:
-            pos = cmds.xform(cv, query=True, objectSpace=True, translation=True)
-            sums[0] += pos[0]
-            sums[1] += pos[1]
-            sums[2] += pos[2]
-            total += 1
-
-    if total == 0:
+    centroid = _centroid({sh: _read_cvs(sh) for sh in shapes})
+    if centroid is None:
         return False
 
-    pivot = cmds.xform(node, query=True, objectSpace=True, rotatePivot=True)
-    delta = [pivot[i] - sums[i] / total for i in range(3)]
+    pivot = _object_pivot(node, "rotatePivot")
+    delta = [pivot[i] - centroid[i] for i in range(3)]
     # Already there. Worth the check: without it every press writes an undo
     # entry that changes nothing, so Ctrl+Z appears to do nothing too.
     if max(abs(d) for d in delta) < 1e-9:
         log.debug("center_control_cvs_on_pivot: %r already centred", node)
         return False
 
-    for cvs in shape_cvs.values():
-        if cvs:
-            cmds.move(delta[0], delta[1], delta[2], cvs,
-                      objectSpace=True, relative=True)
+    _offset_cvs(shapes, delta)
 
     log.debug("center_control_cvs_on_pivot: %r moved by (%.4f, %.4f, %.4f)",
               node, *delta)
@@ -666,11 +632,7 @@ def rotate_control_cvs_around(node: str, axes: str, degrees: float,
     if centroid is None:
         return
 
-    if from_center:
-        center = centroid
-    else:
-        piv = cmds.xform(node, query=True, objectSpace=True, rotatePivot=True)
-        center = (piv[0], piv[1], piv[2])
+    center = centroid if from_center else _object_pivot(node, "rotatePivot")
 
     rad = math.radians(degrees)
     cos_a, sin_a = math.cos(rad), math.sin(rad)

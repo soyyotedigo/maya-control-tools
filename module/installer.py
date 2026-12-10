@@ -20,14 +20,40 @@ from typing import List
 # Maya user paths
 # ---------------------------------------------------------------------------
 
+def _host_app_dir():
+    """The running Maya's own user app directory, or None outside Maya.
+
+    Asked of Maya itself, not read from the environment: a Maya-based
+    application with its own user folder (Aztek uses ``Documents/aztek``)
+    can leave Python's ``os.environ["MAYA_APP_DIR"]`` pointing at
+    ``Documents/maya``, so an install written there was never loaded.
+    ``maya.cmds`` is only looked up, never imported, so a shell install
+    stays Maya-free.
+    """
+    cmds = sys.modules.get("maya.cmds")
+    if cmds is None:
+        return None
+    try:
+        path = cmds.internalVar(userAppDir=True)
+    except Exception:  # mayapy before maya.standalone.initialize(), a fake
+        return None
+    if not isinstance(path, str) or not path.strip():
+        return None
+    return os.path.normpath(path)
+
+
 def maya_app_dir() -> str:
     """Return the Maya user app directory for the current OS.
 
     Order of precedence:
-      1. ``MAYA_APP_DIR`` environment variable.
-      2. ``~/Documents/maya`` on Windows.
-      3. ``~/maya`` on macOS and Linux.
+      1. The running Maya's own user app directory, when called inside one.
+      2. ``MAYA_APP_DIR`` environment variable.
+      3. ``~/Documents/maya`` on Windows.
+      4. ``~/maya`` on macOS and Linux.
     """
+    host = _host_app_dir()
+    if host:
+        return host
     override = os.environ.get("MAYA_APP_DIR")
     if override:
         return override

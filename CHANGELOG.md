@@ -31,6 +31,138 @@ convention and is not itemised here.
 
 ### Fixed
 
+- ControlMe 1.118.25: the CI workflow also runs the whole test suite in
+  Aztek 2.2529, installed from Aztek's own Ubuntu package, next to every
+  Maya version.
+- ControlMe 1.118.23: the whole test suite also passes on Aztek's own
+  Python and on Maya's on Windows; eleven tests used to reach the real
+  application there.
+- ControlMe 1.118.20: more of ControlMe works in **Aztek**.
+  - Dragging a **Fine adjust** bar no longer shows the control's points
+    while you drag; the control stays selected as it is.
+  - On a rotated control, the **Move** bar moves the shape along the
+    control's own axes, **Rot 90°** turns it about the control's pivot, and
+    × 0.8 / × 1.25 scale it about the control's scale pivot, as in Maya. In
+    Aztek they used to go in another direction or about another point.
+  - **Replace** on a rotated control whose shape sits off its centre keeps
+    the new shape where the old one was. In Aztek it landed elsewhere.
+  - If Aztek drops the panel's link to the scene, which left **Rot 90°**
+    and the **Fine adjust** bars greyed out with a control selected, the
+    panel restores it as soon as the mouse comes into it.
+  - In Maya nothing changes.
+- ControlMe 1.118.19: in **Aztek**, an action on a control whose CVs are
+  selected applies to that control again. It used to apply to the control
+  above it: Replace or a colour on the elbow's CVs changed the upper arm,
+  and with no control above, the action did nothing. **Create** from the
+  edges of a mesh that sits under a control now makes a control from the
+  edges; it used to capture that control instead. And **Create** from
+  edges no longer deletes the mesh the edges belong to: Aztek used to
+  remove the mesh's geometry along with the history of the new curve, so
+  the object was left empty. In Maya nothing changes.
+- ControlMe 1.118.18: the CI workflow uses the Node.js 24 releases of its
+  GitHub actions (checkout v7, setup-python v7, upload-artifact v7); the v4
+  and v5 ones ran on the deprecated Node.js 20.
+
+- ControlMe 1.118.17: more of ControlMe works in **Aztek**.
+  - Rebuilding a control from the curves read in the scene could fail
+    there.
+  - After Rot 90°, the Scale and Move bars, Center on pivot or × 0.8 /
+    × 1.25, the control stays selected. Aztek used to leave its CVs
+    selected, and the next button then failed.
+  - Dropping a shape into the viewport, or any button that edits a
+    control, no longer leaves the scene in component selection mode
+    (picking CVs instead of controls).
+  - **Create** from selected isoparms of a NURBS surface works. Aztek
+    did not find them, and said nothing valid was selected.
+  - Two curve shapes with the same name, under different controls, no
+    longer stop an operation.
+  - In Maya nothing changes.
+
+- ControlMe 1.118.16: in **Aztek**, dragging a shape from the library
+  into the viewport creates the control again. Aztek draws its viewports
+  with its own widget, which ControlMe did not find, so the drop did
+  nothing. In Maya nothing changes.
+
+- ControlMe 1.118.15: dragging the installer into **Aztek** (or another
+  Maya-based application with its own user folder) now installs ControlMe
+  where that application loads tools from, `Documents/aztek/modules`. It
+  used to write to `Documents/maya/modules`, which Aztek never reads, so
+  the install reported success and ControlMe never appeared. In Maya
+  itself nothing changes.
+
+- ControlMe 1.118.15: in **Aztek** the ControlMe panel opens filled.
+  Opening it from the shelf showed an empty panel, and reloading it
+  emptied it again. When something was shown, it was stuck at 640x480
+  in a corner of the panel. ControlMe now waits until Aztek has built
+  the panel, and on a reload until the old one is gone, and then fills
+  the whole panel.
+- ControlMe 1.118.14: the README says ControlMe needs Python 3.7 or newer
+  (it said 3.9, but Maya 2022 runs 3.7), and has a Scripting section that
+  shows `control_me.api` and links to its reference. The scripting reference
+  now documents the component snapshot functions,
+  `save_controls_snapshot` and `load_controls_snapshot`. Both READMEs say
+  which controls Replace skips.
+
+- ControlMe 1.118.13: **Load** of a controls snapshot and **Mirror** no
+  longer break rig controls either. When a control's curve count had
+  changed since the save (after a Replace, say), loading rebuilt all of
+  its shapes, cutting the IK/FK switch's visibility link and any custom
+  attributes on them, and also deleted any other shape under the control,
+  such as a mesh. It now restores the saved curves into the control's own
+  shapes, as Replace does, and leaves other shapes alone; a deformed
+  control whose curves changed is skipped and listed in the Script Editor.
+  Mirror onto a control with a different number of curves now gives the
+  curves it adds the same links and attributes as the first one, and
+  removes surplus curves without deleting the nodes that drove them; it
+  skips the control when a curve it would remove feeds the rig.
+
+- ControlMe 1.118.12: **Replace** no longer breaks rig controls. It used
+  to delete a control's curves and put new ones in, which cut everything
+  the rig had hung on them: an IK/FK switch's visibility link (and the
+  reverse node in between), a control box's visibility toggle, custom
+  attributes on the shape, the x-ray toggle. Replace now reshapes the
+  control's own curves in place, so all of that stays, whatever the curve
+  count: going from one curve to four gives the three new ones the same
+  links, and going from three to one keeps the first. Controls whose curve
+  *is* the rig (deformed by a skinCluster or blendShape, or used as a
+  blendShape target such as a blink's closed-lid curve) are skipped and
+  listed in the Script Editor instead of being changed. Clearing the
+  colour no longer turns off a drawing override that hides the control.
+  Still one Edit > Undo step.
+
+- ControlMe 1.118.10: the test suite now runs on every Maya's own Python
+  and Qt, not only on a desktop Python with PySide6. CI tests Maya 2022
+  to 2027, and runs the whole suite there too, so PySide2 (Maya 2022 to
+  2024) is checked on every change. Log checks had passed only on
+  pytest 9, which those Mayas cannot install.
+
+- ControlMe 1.118.9: the README explains when Library Undo refuses (the
+  library was changed by a script or another Maya), and the architecture
+  notes name the real menus (File / Edit / View / Help).
+- ControlMe 1.118.8: no change in behavior. The code passes the project's
+  lint and type checks again, so the automated test run goes green.
+- ControlMe 1.118.7: after **Load Scene Controls**, the Reset (R) buttons
+  no longer put back the CVs from before the load. Closing the panel no
+  longer writes the whole Python call stack to the log (it is still there
+  at debug level).
+- ControlMe 1.118.6: the panel opens even when a saved preference is
+  broken (a crash mid-write, a hand edit, a value from another version).
+  Before, one unreadable value such as the thumbnail size or a slider
+  multiplier stopped the window opening at all; now that one preference
+  falls back to its default and the log says which. Internally, the simple
+  preferences are saved and restored from one shared list, so a new one
+  cannot be saved and never read back.
+- ControlMe 1.118.5: scripts using `control_me.api` find the built-in
+  shapes (`circle`, `arrow`, ...) even if the panel was never opened, for
+  example on a fresh install or under mayapy. Before, the library looked
+  empty and `cm.create("circle")` quietly built nothing. Built-ins you
+  deleted stay deleted.
+- ControlMe 1.118.4: **Edit > Undo Library** and **Redo Library** no
+  longer erase changes made outside the panel. If a script (through
+  `control_me.api`) or another Maya changed the library after your last
+  step, Undo now refuses with a message instead of putting the whole
+  library back and silently losing that change; the undo history is
+  cleared and the grid reloads to show the library as it really is.
 - ControlMe 1.118.3: merging a library saved by a newer ControlMe stops
   with a clear message instead of a cryptic error or quietly dropped data,
   and a merge that adds nothing no longer reloads the whole grid.
@@ -116,6 +248,12 @@ convention and is not itemised here.
 
 ### Changed
 
+- ControlMe 1.118.24: the ten README demo recordings were made again on a
+  simple FK robot rig built for them, instead of a third-party character.
+- ControlMe 1.118.21: the README shows ControlMe at work in ten short
+  recordings: four at the top (Replace, Create from mesh edges, Mirror,
+  Combine) and six more under **More demos**. It also says ControlMe runs
+  in Aztek 2025.
 - ControlMe 1.117.0: **Replace** names the new curve shapes after the
   control: `L_arm_ctlShape` for one curve, `L_arm_ctlShape1`,
   `L_arm_ctlShape2`... for several, following the new name when **Replace

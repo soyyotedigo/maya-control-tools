@@ -45,7 +45,7 @@ is mocked, so most of the suite runs with bare `pytest` on any machine.
 
 **Known debt, no sugar-coating:**
 
-- `views/main_view.py` is ~1900 lines and remains the largest file in the
+- `views/main_view.py` is ~3800 lines and remains the largest file in the
   repo. The evaluations under `docs/evaluations/` have been flagging it for
   months.
 
@@ -69,7 +69,7 @@ is mocked, so most of the suite runs with bare `pytest` on any machine.
 |---|---|
 | `shapes.py` | The built-in shape library: CV points, degree, knots and whether the curve is closed, for each control. Ones made with `cmds.circle()` are marked `"type": "circle"` and built separately. |
 | `shape_data.py` | Encoding and decoding what's stored in the database: gathers the `json.loads`/`json.dumps` calls that used to be scattered between views and operations. |
-| `shape_service.py` | The facade that decouples views from the database. Views receive a `ShapeService` on construction and call here instead of importing the manager directly. `get_shape_curves`/`rename_curve`/`set_curve_color`/`reset_curve_color` operate on a single curve of a combined control (the "Sub-shapes" menu), not on the whole row. |
+| `shape_service.py` | The facade that decouples views from the database. Views receive a `ShapeService` on construction and call here instead of importing the manager directly. `get_shape_curves`/`rename_curve`/`set_curve_color`/`reset_curve_color` operate on a single curve of a combined control (the "Sub-shapes" menu), not on the whole row. With `history=True` (the panel) it keeps the library Undo/Redo stacks: each step snapshots the whole library and records a fingerprint of the result, and Undo/Redo raises `LibraryChangedElsewhere` (clearing the history) when the library no longer matches, i.e. a script or another Maya changed it. |
 | `search.py` | The outliner's tag filtering. |
 | `edge_paths.py` | Pure graph code that merges mesh edges into as few continuous polylines as possible (Euler trails via Hierholzer, gaps bridged along existing edges). Used by `create_control_from_edges` for branching wireframes such as spheres; `merge_linear_shapes` does the same on captured `shapes_data` for Create from curves. |
 
@@ -86,6 +86,7 @@ is mocked, so most of the suite runs with bare `pytest` on any machine.
 | `control.py` | The `Control` class: the bridge between the shape library and Maya nodes. |
 | `control_creation.py` | The creation use-cases pulled out of the view — parsing and converting the Maya selection, outside the widgets. |
 | `color.py` | The single source of truth for shape-level color overrides (`overrideEnabled`, `overrideRGBColors`, `overrideColor*`) on NURBS curves. Used by replace, mirror, snapshots, and the recolor buttons. |
+| `curve_swap.py` | Gives a control new curves while keeping the curve shape nodes it has, so what a rig hangs on them (IK/FK visibility drivers, custom attrs, the utility nodes feeding them) survives. Replace, Mirror and snapshot loading all reshape through `swap_curves`; `driven_reason` says when a control's curves are part of the rig and must not be reshaped. |
 | `om2_utils.py` | The fast path using `maya.api.OpenMaya` (API 2.0) for geometry: skips the MEL interpreter and works against the C++ objects directly. Always imported inside Maya, never standalone. |
 | `scene_snapshot.py` | Saves/restores object-space curves and per-shape colors, never TRS. Public scoped API entry points delegate here for strict component saves/loads: explicit controls, exact names, absent-record preservation, preflight, and opt-in disconnected-shape rebuild. Legacy whole-scene APIs retain their permissive matching behavior. |
 
@@ -103,6 +104,7 @@ is mocked, so most of the suite runs with bare `pytest` on any machine.
 | `shape_ops.py` | Copy the last-selected control's shape onto the other selected controls, and match their size to it. |
 | `edge_helpers.py` | Grouping mesh edges into connected paths, the step before building the curve. |
 | `_geometry.py` | Flat-axis detection and the reorientation table, shared by `create` and `replace`. |
+| `_cv_io.py` | Reads and writes a curve's CV positions (`read_cvs`, `write_cvs`, `offset_cvs`, `object_pivot`) with `xform`/`setAttr`, so no CV edit uses `cmds.move`/`rotate`/`scale` on CVs: in Aztek those select the CVs and give a different result than Maya. Shared by `cv_ops` and `replace`. |
 | `_selection.py` | `selected_transforms()`: resolves the current selection to transforms, promoting a selected shape to its parent instead of dropping it (what plain `cmds.ls(selection=True, transforms=True)` used to do). Shared by `replace`, `mirror`, `cv_ops` and `color_ops`. |
 
 ### `presenter/`
@@ -123,7 +125,7 @@ is mocked, so most of the suite runs with bare `pytest` on any machine.
 | `base_shape_list.py` | What the outliner and grid share: one shape per `QListWidgetItem` with its key in `Qt.UserRole`, selection, inline rename, and the context-menu scaffolding. Each menu's *construction* stays in its own widget, since they differ. Emits `context_menu_about_to_show` right before the menu opens, so main_view.py can populate the dynamic "Sub-shapes" submenu (curves of a combined control) with the selection already resolved. |
 | `widgets.py` | The widget primitives shared by every view. |
 | `toolbar_group.py` | The toolbar's collapsible group: chevron, fixed label, and the widgets the chevron hides. Only the chevron stays outside the collapsible container, so the label disappears too when collapsed; the chevron's tooltip is what identifies the group once collapsed. |
-| `menu_bar.py` | The menu bar: File / Settings / Help and their actions. |
+| `menu_bar.py` | The menu bar: File / Edit / View / Help and their actions (Edit holds library Undo/Redo). |
 | `settings_dialog.py` | The single-page Settings window. |
 | `styles/palette.py` | The palette constants shared by the stylesheet and the styles built at runtime. These are Maya 2026's `QPalette` roles read from a live session, so the tool blends with the panels next to it instead of inventing its own theme. Two roles easy to confuse: PANELS are `#444444` and TEXT FIELDS are `#2b2b2b`. |
 | `styles/__init__.py` | `load_stylesheet()`: reads `resources/styles/controlme.qss` and substitutes its `$WINDOW/$BASE/$BORDER/$HIGHLIGHT/$SLIDER_HANDLE` placeholders with `palette.py`'s values. `styles/` (code) and `resources/styles/` (the `.qss` as an asset) are two halves of the same mechanism, not two redundant things — same split as `resources/icons/` for icons. |

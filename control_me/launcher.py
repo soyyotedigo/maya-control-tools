@@ -61,8 +61,11 @@ def _close_panel() -> bool:
 
     if not cmds.workspaceControl(WORKSPACE_CONTROL_NAME, exists=True):
         return False
-    cmds.deleteUI(WORKSPACE_CONTROL_NAME, control=True)
-    return True
+    # Through the view, which also makes the next populate wait until the
+    # panel is really gone (Aztek destroys it a while after deleteUI).
+    from control_me.views.maya_integration import delete_workspace_panel
+
+    return delete_workspace_panel()
 
 
 def package_dir() -> str:

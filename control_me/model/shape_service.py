@@ -7,6 +7,7 @@ here instead of importing the database manager directly.
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -19,6 +20,19 @@ if TYPE_CHECKING:
 
 # How many library steps Undo can walk back.
 UNDO_LIMIT = 30
+
+
+class LibraryChangedElsewhere(RuntimeError):
+    """Undo/Redo refused: the library no longer matches the step it would
+    take back, because something outside this panel changed it (a script
+    through ``control_me.api``, another Maya). Restoring the step would
+    silently erase that change, so the history is dropped instead."""
+
+
+def _fingerprint(snap: dict) -> str:
+    """A short digest of a ``snapshot_library`` copy, so each history step
+    can remember what the library looked like without a second full copy."""
+    return hashlib.sha256(repr(snap).encode("utf-8")).hexdigest()
 
 
 @dataclass
@@ -86,8 +100,10 @@ class ShapeService:
 
     def __init__(self, history: bool = False) -> None:
         self._history = history
-        self._undo: list[tuple[str, dict]] = []
-        self._redo: list[tuple[str, dict]] = []
+        # Each entry: (label, snapshot to restore, fingerprint of the library
+        # that snapshot replaces -- what the library must still be).
+        self._undo: list[tuple[str, dict, str]] = []
+        self._redo: list[tuple[str, dict, str]] = []
         self._group_depth = 0
 
     # ------------------------------------------------------------------
@@ -106,10 +122,12 @@ class ShapeService:
             yield
         finally:
             self._group_depth -= 1
-            if before is not None and db.snapshot_library() != before:
-                self._undo.append((label, before))
-                del self._undo[:-UNDO_LIMIT]
-                self._redo.clear()
+            if before is not None:
+                after = db.snapshot_library()
+                if after != before:
+                    self._undo.append((label, before, _fingerprint(after)))
+                    del self._undo[:-UNDO_LIMIT]
+                    self._redo.clear()
 
     def undo_label(self) -> str | None:
         """Label of the step Undo would take back, or None."""
@@ -121,27 +139,31 @@ class ShapeService:
 
     def undo(self) -> str | None:
         """Put the library back as it was before the last step; return its
-        label, or None when there is nothing to undo."""
-        if not self._undo:
-            return None
-        label, before = self._undo[-1]
-        current = db.snapshot_library()
-        db.restore_library(before)
-        # Move the entry only once the restore has succeeded, so a failure
-        # leaves the stacks describing what the library really holds.
-        self._undo.pop()
-        self._redo.append((label, current))
-        return label
+        label, or None when there is nothing to undo.
+
+        Raises ``LibraryChangedElsewhere`` (and forgets the whole history)
+        when the library changed outside this service since that step."""
+        return self._step(self._undo, self._redo)
 
     def redo(self) -> str | None:
-        """Re-apply the last undone step; return its label, or None."""
-        if not self._redo:
+        """Re-apply the last undone step; return its label, or None.
+        Raises ``LibraryChangedElsewhere`` like ``undo``."""
+        return self._step(self._redo, self._undo)
+
+    def _step(self, source: list, target: list) -> str | None:
+        if not source:
             return None
-        label, after = self._redo[-1]
+        label, snap, expected = source[-1]
         current = db.snapshot_library()
-        db.restore_library(after)
-        self._redo.pop()
-        self._undo.append((label, current))
+        if _fingerprint(current) != expected:
+            self._undo.clear()
+            self._redo.clear()
+            raise LibraryChangedElsewhere(label)
+        db.restore_library(snap)
+        # Move the entry only once the restore has succeeded, so a failure
+        # leaves the stacks describing what the library really holds.
+        source.pop()
+        target.append((label, current, _fingerprint(snap)))
         return label
 
     # ------------------------------------------------------------------
@@ -425,8 +447,8 @@ class ShapeService:
 
         A name with no shape in the library is left out of the file.
         """
-        shapes = [db.get_shape(n) for n in names]
-        shapes = [s for s in shapes if s is not None]
+        found = [db.get_shape(n) for n in names]
+        shapes = [s for s in found if s is not None]
         with open(path, "w") as f:
             json.dump(shapes, f, indent=2)
         return [s["name"] for s in shapes]

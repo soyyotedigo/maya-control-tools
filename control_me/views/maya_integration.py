@@ -12,7 +12,7 @@ helpers from this module, so the widget itself never touches
 """
 from __future__ import annotations
 
-from typing import Callable
+from typing import Callable, Iterable
 
 from control_me.compat import QtCore, QtWidgets, is_maya
 from control_me.config import VERSION, WINDOW_TITLE, WORKSPACE_CONTROL_NAME
@@ -23,9 +23,9 @@ if is_maya():
     import maya.OpenMayaUI as omui
 
     try:
-        from shiboken2 import wrapInstance  # Maya ≤ 2024 (PySide2)
+        from shiboken2 import isValid, wrapInstance  # Maya ≤ 2024 (PySide2)
     except ImportError:
-        from shiboken6 import wrapInstance  # Maya 2025+ (PySide6)
+        from shiboken6 import isValid, wrapInstance  # Maya 2025+ (PySide6)
 
 
 # ---------------------------------------------------------------------------
@@ -83,6 +83,25 @@ class ViewportDropFilter(QtCore.QObject):
         return False
 
 
+# Qt class-name ending of the viewports in Maya-based applications whose
+# model panels findControl cannot find -- Aztek's is az::ViewportWidget.
+_HOST_VIEWPORT_SUFFIX = "ViewportWidget"
+
+
+def _host_viewport_widgets() -> list:
+    """The viewports, found through Qt, of an app findControl can't see in.
+
+    Aztek (a Maya-based application) draws its viewports with its own
+    widget: ``getPanel`` still lists the model panels, but ``findControl``
+    answers none of them, so the drop was never installed and dragging a
+    shape into the viewport did nothing.
+    """
+    return [
+        widget for widget in QtWidgets.QApplication.allWidgets()
+        if widget.metaObject().className().endswith(_HOST_VIEWPORT_SUFFIX)
+    ]
+
+
 def install_viewport_drop(
     parent: QtWidgets.QWidget,
     on_drop: Callable[[str], None],
@@ -108,6 +127,8 @@ def install_viewport_drop(
             ctrl = omui.MQtUtil.findControl(panel)
             if ctrl:
                 vp_widgets.append(wrapInstance(int(ctrl), QtWidgets.QWidget))
+        if not vp_widgets:
+            vp_widgets = _host_viewport_widgets()
         if not vp_widgets:
             log.warning("install_viewport_drop: no model panel widgets found")
             return None
@@ -217,6 +238,26 @@ def install_undo_watch(
         return []
 
 
+def watches_alive(job_ids: Iterable[int | None]) -> bool:
+    """Whether every scriptJob in *job_ids* still exists (``None`` entries,
+    a watch that never installed, are ignored). Always True outside Maya.
+
+    Seen live in Aztek: the panel's three scriptJobs vanished while it stayed
+    open, with nothing in the log killing them, and with no selection watch
+    Rot 90 and the Fine adjust bars stayed greyed out. The panel checks this
+    and reinstalls (see ``ControlMe._ensure_scene_watches``).
+    """
+    if not is_maya():
+        return True
+    try:
+        import maya.cmds as cmds
+
+        return all(cmds.scriptJob(exists=j) for j in job_ids if j is not None)
+    except Exception:
+        log.exception("watches_alive: could not query scriptJobs %s", job_ids)
+        return True
+
+
 def remove_undo_watch(job_ids: list[int] | None) -> None:
     """Kill the scriptJobs created by :func:`install_undo_watch`."""
     for job_id in job_ids or []:
@@ -291,7 +332,7 @@ def show_as_workspace_control(
         return
 
     if exists:
-        cmds.deleteUI(WORKSPACE_CONTROL_NAME)
+        delete_workspace_panel()
 
     path_str = install_dir.replace("\\", "/")
     ui_script = (
@@ -328,6 +369,45 @@ def show_as_workspace_control(
     _populate_workspace()
 
 
+# Set on the QApplication -- the one place that outlives the module purge a
+# hot reload does -- from the moment ControlMe deletes its panel until that
+# panel's widget is actually destroyed.
+_DELETING_PROPERTY = "controlMeDeletingPanel"
+
+
+def delete_workspace_panel() -> bool:
+    """Delete ControlMe's panel; False when there was none.
+
+    Aztek destroys the panel's widget up to a second after ``deleteUI``,
+    and until then ``findControl`` answers with it -- also for the panel
+    created to replace it. Filled then, ControlMe went down with the old
+    one and the new panel stayed empty. So this flags the deletion until
+    the widget is gone, and _populate_workspace waits for it. Maya
+    destroys the widget inside ``deleteUI``, which clears the flag at once.
+    """
+    import maya.cmds as cmds
+
+    if not cmds.workspaceControl(WORKSPACE_CONTROL_NAME, exists=True):
+        return False
+    ptr = omui.MQtUtil.findControl(WORKSPACE_CONTROL_NAME)
+    app = QtWidgets.QApplication.instance()
+    if ptr and app is not None:
+        panel = wrapInstance(int(ptr), QtWidgets.QWidget)
+        if isValid(panel):
+            app.setProperty(_DELETING_PROPERTY, True)
+            panel.destroyed.connect(
+                lambda *_: app.setProperty(_DELETING_PROPERTY, False))
+    # No ``control=True``: Aztek answers "Object not found" to it for a
+    # workspaceControl that exists. Without a type flag both delete it.
+    cmds.deleteUI(WORKSPACE_CONTROL_NAME)
+    return True
+
+
+def _old_panel_still_there() -> bool:
+    app = QtWidgets.QApplication.instance()
+    return bool(app is not None and app.property(_DELETING_PROPERTY))
+
+
 # Object name of the scroll area wrapping the docked panel, so a re-populate
 # can find and drop the previous one along with the ControlMe inside it.
 _SCROLL_NAME = "ControlMeScroll"
@@ -355,21 +435,67 @@ def wrap_in_scroll_area(widget: QtWidgets.QWidget) -> QtWidgets.QScrollArea:
     return scroll
 
 
-def _populate_workspace() -> None:
+# How long _populate_workspace waits for the panel's widget: this many
+# tries, this many milliseconds apart. A timer, not maya.utils.executeDeferred:
+# deferred calls queued from a deferred call all run in the same idle pass,
+# so the retries would be spent before Aztek had built anything.
+_POPULATE_RETRIES = 40
+_POPULATE_RETRY_MS = 50
+
+
+def _workspace_content(ptr) -> tuple:
+    """``(holder, content)``: the widget to put ControlMe in, from
+    ``findControl``'s pointer, and the wrapper to keep alive while using it.
+
+    Maya hands back the panel's content widget. Aztek (a Maya-based
+    application) hands back the ``QDockWidget`` itself, whose own layout
+    left the panel stuck at 640x480 in a corner of the dock; its content
+    widget is the one to fill. Keep ``holder`` referenced while using
+    ``content``: when the dock's wrapper is freed, shiboken invalidates the
+    wrappers of the children taken through it, and the content then raised
+    "already deleted" although the widget was alive.
+    """
+    widget = wrapInstance(int(ptr), QtWidgets.QWidget)
+    if widget.metaObject().className() != "QDockWidget":
+        return widget, widget
+    # Found by its Qt class, not through QDockWidget.widget(): the wrapper
+    # shiboken hands back can be typed as a plain QWidget, with no widget().
+    for child in widget.findChildren(QtWidgets.QWidget,
+                                     options=QtCore.Qt.FindDirectChildrenOnly):
+        if child.metaObject().className() == "QWidget":
+            return widget, child
+    return widget, widget
+
+
+def _populate_workspace(_retries: int = _POPULATE_RETRIES) -> None:
     """Fill the workspaceControl with a fresh ControlMe widget.
 
     Called by ``show_as_workspace_control`` on first creation and by
     Maya's ``uiScript`` whenever the panel is restored (e.g. after
     toggling visibility or reopening the workspace layout).
+
+    Maya builds a new panel's widget at once; Aztek only once its event
+    loop runs, so right after creation there is nothing to fill yet; and
+    while a panel deleted for a reload still exists (see
+    delete_workspace_panel) findControl answers with that one. In either
+    case this tries again a moment later, for up to two seconds, instead
+    of leaving the panel empty.
     """
     # Lazy import to avoid a circular dependency with main_view.
     from control_me.views.main_view import ControlMe
 
     ptr = omui.MQtUtil.findControl(WORKSPACE_CONTROL_NAME)
+    if (not ptr or _old_panel_still_there()) and _retries > 0:
+        QtCore.QTimer.singleShot(_POPULATE_RETRY_MS,
+                                 lambda: _populate_workspace(_retries - 1))
+        return
     if not ptr:
+        log.warning("ControlMe: the %s panel never got a widget to fill; "
+                    "close it and open ControlMe again", WORKSPACE_CONTROL_NAME)
         return
 
-    parent = wrapInstance(int(ptr), QtWidgets.QWidget)
+    # ``holder`` is kept until the end on purpose (see _workspace_content).
+    holder, parent = _workspace_content(ptr)
 
     # Remove any previously embedded ControlMe widget. Matched by class NAME,
     # not by the class object: a hot reload (force_reload, or purging
@@ -400,3 +526,4 @@ def _populate_workspace() -> None:
     )
     parent.layout().addWidget(wrap_in_scroll_area(widget))
     widget.show()
+    del holder

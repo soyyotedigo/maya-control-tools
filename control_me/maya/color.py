@@ -67,3 +67,40 @@ def reset_override(shapes: list[str]) -> None:
     """Disable the colour override on every shape."""
     for sh in shapes:
         cmds.setAttr(f"{sh}.overrideEnabled", False)
+
+
+# Drawing-override attrs that do something other than colour. A rig may
+# drive or set any of them (an IK/FK switch hiding a control through
+# overrideVisibility), and they only work while overrideEnabled is on.
+_NON_COLOR_OVERRIDES = (
+    ("overrideVisibility", True),
+    ("overrideDisplayType", 0),
+    ("overrideLevelOfDetail", 0),
+    ("overrideShading", True),
+    ("overrideTexturing", True),
+    ("overridePlayback", True),
+)
+
+
+def _override_does_more_than_color(shape: str) -> bool:
+    plugs = [f"{shape}.overrideEnabled"] + [f"{shape}.{a}" for a, _ in _NON_COLOR_OVERRIDES]
+    if any(cmds.listConnections(p, source=True, destination=False) for p in plugs
+           if cmds.objExists(p)):
+        return True
+    return any(cmds.getAttr(f"{shape}.{attr}") != default
+               for attr, default in _NON_COLOR_OVERRIDES
+               if cmds.objExists(f"{shape}.{attr}"))
+
+
+def clear_override_color(shapes: list[str]) -> None:
+    """Take the colour off every shape without touching what else its
+    drawing override does: when the override also hides, templates or
+    otherwise changes the shape, it stays on and only the colour resets."""
+    for sh in shapes:
+        if not cmds.getAttr(f"{sh}.overrideEnabled"):
+            continue
+        if _override_does_more_than_color(sh):
+            cmds.setAttr(f"{sh}.overrideRGBColors", False)
+            cmds.setAttr(f"{sh}.overrideColor", 0)
+        else:
+            cmds.setAttr(f"{sh}.overrideEnabled", False)

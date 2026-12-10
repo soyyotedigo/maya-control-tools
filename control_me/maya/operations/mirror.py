@@ -8,9 +8,10 @@ import maya.cmds as cmds
 from control_me.logging_config import log
 from control_me.maya import color, om2_utils
 from control_me.maya.control import list_curve_shapes
-from control_me.model.shape_data import same_topology
+from control_me.maya.curve_swap import CurveIsDriven, swap_curves
 from control_me.maya.operations._selection import selected_transforms
 from control_me.maya.operations.undo import undo_chunk
+from control_me.model.shape_data import same_topology
 
 _AXIS_INDEX = {"x": 0, "y": 1, "z": 2}
 
@@ -318,9 +319,8 @@ def _rebuild_mirror(src: str, dst: str, src_world: list[list],
                     world: bool = True) -> bool:
     """Reshape ``dst``'s curves into a mirrored copy of ``src``'s.
 
-    ``dst``'s existing shape NODES are kept: only their geometry is replaced,
-    by piping a duplicate of the matching ``src`` curve into each one's
-    ``.create`` and disconnecting again. Deleting them and parenting the
+    ``dst``'s existing shape NODES are kept: only their geometry is replaced
+    (see :func:`control_me.maya.curve_swap.swap_curves`). Deleting them and parenting the
     duplicate's shapes over instead (the previous approach) threw away every
     custom attr on the target shape (rig owner/role/solution...), its name,
     colour and connections, and stamped the SOURCE side's values onto it
@@ -329,14 +329,16 @@ def _rebuild_mirror(src: str, dst: str, src_world: list[list],
 
     Only when the shape counts differ is anything added or removed: extra
     ``src`` curves are parented over (named ``<dst>ShapeN``, given ``dst``'s
-    colour) and surplus ``dst`` curves are deleted. Every CV then moves to
+    colour and its first curve's visibility drivers and custom attrs) and
+    surplus ``dst`` curves are removed, leaving the nodes that drove them --
+    unless a surplus curve feeds another node, when ``dst`` is skipped. Every CV then moves to
     its mirrored world position from ``src_world``. ``world=False`` reads
     ``src_world`` as object-space points instead (used by Copy Shape).
 
     Refuses, changing nothing and returning False, when any of ``dst``'s
     curves is driven by the rig (see :func:`_is_rig_driven`): the reshape
-    wires into ``.create`` and cuts it again, which would silently
-    disconnect a deformer. Reproduced in Maya 2026.
+    bakes the curve's history, which would silently disconnect a deformer.
+    Reproduced in Maya 2026.
     Returns True once ``dst`` is reshaped.
     """
     dst_shapes = list_curve_shapes(cmds, dst, visible_only=True)
@@ -356,14 +358,16 @@ def _rebuild_mirror(src: str, dst: str, src_world: list[list],
         cmds.delete(child)
     dup_shapes = list_curve_shapes(cmds, dup, visible_only=True)
 
-    for d_sh, t_sh in zip(dup_shapes, dst_shapes):
-        _copy_curve_geometry(d_sh, t_sh)
-    if len(dst_shapes) > len(dup_shapes):
-        cmds.delete(dst_shapes[len(dup_shapes):])
-    added = []
-    for i, sh in enumerate(dup_shapes[len(dst_shapes):], start=len(dst_shapes)):
-        parented = cmds.parent(sh, dst, relative=True, shape=True)[0]
-        added.append(cmds.rename(parented, _shape_name(dst, i)))
+    try:
+        shapes = swap_curves(cmds, dst, dup_shapes)
+    except CurveIsDriven as reason:
+        cmds.delete(dup)
+        log.warning("%r has fewer curves than %r and %s; mirroring would "
+                    "disconnect it, so it was skipped",
+                    dst, src.rpartition("|")[2], reason)
+        return False
+    added = [cmds.rename(sh, _shape_name(dst, i))
+             for i, sh in enumerate(shapes) if i >= len(dst_shapes)]
     cmds.delete(dup)
     if added:
         color.apply_override_color(added, override_attrs)
@@ -376,19 +380,6 @@ def _rebuild_mirror(src: str, dst: str, src_world: list[list],
             else:
                 cmds.xform(d_cv, objectSpace=True, translation=p)
     return True
-
-
-def _copy_curve_geometry(src_shape: str, dst_shape: str) -> None:
-    """Give ``dst_shape`` ``src_shape``'s curve (degree, knots, CVs) in place.
-
-    The node itself, its name, custom attrs and outgoing connections are
-    untouched -- only its geometry changes.
-    """
-    cmds.connectAttr(f"{src_shape}.local", f"{dst_shape}.create", force=True)
-    # Pull the new curve through before cutting the connection, or the
-    # shape keeps its old geometry.
-    cmds.dgeval(f"{dst_shape}.local")
-    cmds.disconnectAttr(f"{src_shape}.local", f"{dst_shape}.create")
 
 
 def _shape_name(dst: str, index: int) -> str:

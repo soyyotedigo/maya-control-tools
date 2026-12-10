@@ -32,12 +32,22 @@ def selected_transforms(cmds: Any, long: bool = False) -> list[str]:
     existing test's own pattern) working unchanged, instead of also
     needing to patch this module's separate binding.
     """
-    all_sel = cmds.ls(selection=True, long=True) or []
-    # The already-a-transform set, queried the same way the old plain
-    # ``cmds.ls(selection=True, transforms=True)`` call did -- only a
-    # node that ISN'T in it (a shape) needs the extra listRelatives hop
-    # below to find its parent.
-    xform_sel = set(cmds.ls(selection=True, transforms=True, long=True) or [])
+    # objectsOnly: a selected component ("ctl.cv[0:7]") counts as its
+    # control. Aztek's listRelatives refuses a component outright, and
+    # Aztek leaves CVs selected after every move/rotate/scale of them.
+    all_sel = cmds.ls(selection=True, objectsOnly=True, long=True) or []
+    # The already-a-transform set: only a node that ISN'T in it (a shape)
+    # needs the listRelatives hop below to find its parent. It must be
+    # filtered AFTER the same objectsOnly conversion, because the hosts
+    # convert a component differently: Maya turns "ctl.cv[0]" into the
+    # shape, Aztek into the transform "ctl" itself. Without objectsOnly
+    # here, Aztek's "ctl" was missing from this set, was taken for a
+    # shape, and resolved to its PARENT -- Replace/colour on a CV
+    # selection changed the control above, and edges of a mesh parented
+    # under a control resolved to that control.
+    xform_sel = set(
+        cmds.ls(selection=True, objectsOnly=True, transforms=True, long=True) or []
+    )
     transforms: list[str] = []
     seen: set[str] = set()
     for node in all_sel:

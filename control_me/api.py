@@ -76,9 +76,15 @@ def _service() -> ShapeService:
     is a thin stateless wrapper over the database module, and a global would
     survive a hot reload holding a connection to a database path that
     ``paths.get_db_path()`` may since have re-resolved.
+
+    Seeds the built-in shapes as the panel does on opening, so a script run
+    before the panel was ever opened (a fresh install, mayapy) finds
+    ``circle`` and the rest instead of an empty library. Seeding is
+    idempotent and never brings back a built-in the user deleted.
     """
     service = ShapeService()
     service.initialize()
+    service.seed_builtins()
     return service
 
 

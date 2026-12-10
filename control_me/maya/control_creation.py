@@ -6,6 +6,7 @@ widgets so views can focus on dialogs and rendering updates.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, cast
 
@@ -146,6 +147,31 @@ def create_shapes_from_selection(selection: ControlSelection) -> ControlCreation
     )
 
 
+# An isoparm as the selection names it: "plane.u[0.5]", "|grp|plane.v[2]".
+_ISOPARM = re.compile(r"^(?P<node>[^.]+)\.[uv]\[[^\]]+\]$")
+
+
+def _picked_isoparms(maya_cmds: Any) -> list[str]:
+    """The selected isoparms.
+
+    Aztek (a Maya-based application) has no isoparm mask in
+    ``filterExpand``: it raises "no object named plane.u[0" for one at a
+    fractional parameter, and "plane is not a mesh" for one at a whole
+    number, so Create from isoparms failed there. Then they are read off
+    the selection instead -- Aztek selects and duplicates them like Maya.
+    """
+    try:
+        return maya_cmds.filterExpand(selectionMask=45, expand=True) or []
+    except RuntimeError:
+        pass
+    picked = []
+    for name in maya_cmds.ls(selection=True, flatten=True) or []:
+        match = _ISOPARM.match(name)
+        if match and maya_cmds.ls(match.group("node"), dag=True, type="nurbsSurface"):
+            picked.append(name)
+    return picked
+
+
 def _resolve_selection_to_isoparms() -> list[str]:
     """Isoparms the user selected, else every span isoparm of each selected
     NURBS surface -- the wireframe Maya draws on it.
@@ -154,7 +180,7 @@ def _resolve_selection_to_isoparms() -> list[str]:
     mesh: picking a few is how to get less than the full cage.
     """
     maya_cmds = _get_cmds()
-    picked: list[str] = maya_cmds.filterExpand(selectionMask=45, expand=True) or []
+    picked = _picked_isoparms(maya_cmds)
     if picked:
         return picked
 

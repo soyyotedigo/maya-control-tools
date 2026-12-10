@@ -13,6 +13,10 @@ one and only install location, regardless of entry point:
         ControlMe/
             <version>/scripts/control_me/
 
+Dragged into a Maya-based application with its own user folder (Aztek:
+``~/Documents/aztek/``), the same layout goes under that folder instead --
+``module.installer.maya_app_dir()`` asks the running application.
+
 There is no per-Maya-version install target any more: every entry point —
 drag-and-drop and the CLI alike — installs here. A per-Maya-version location
 (``~/Documents/maya/<version>/modules/``) is still something the wizard's

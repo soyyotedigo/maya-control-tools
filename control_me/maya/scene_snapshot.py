@@ -61,6 +61,7 @@ import maya.cmds as cmds
 from control_me.logging_config import log
 from control_me.maya import color as color_utils
 from control_me.maya.control import Control, list_curve_shapes
+from control_me.maya.curve_swap import CurveIsDriven, driven_reason, swap_curves
 from control_me.maya.operations import undo_chunk
 from control_me.maya.operations._selection import selected_transforms
 from control_me.model.shape_data import same_topology
@@ -176,9 +177,16 @@ def _apply_shapes_data(
     When the existing topology matches what was saved (same shape count,
     same per-shape CV count + degree + form), CV positions are updated
     **in place** via ``cmds.xform`` — preserving every downstream
-    connection (curveInfo, motionPath, deformers, etc.). Otherwise falls
-    back to a destructive rebuild and warns, since incoming connections
-    can't be carried across a topology change.
+    connection (curveInfo, motionPath, deformers, etc.). Otherwise the
+    saved curves are rebuilt into the control's existing shape nodes
+    (:func:`control_me.maya.curve_swap.swap_curves`), so what the rig hangs
+    on them -- an IK/FK switch's visibility, custom attrs -- stays. Other
+    shapes under the transform (a mesh) are never touched.
+
+    Raises:
+        CurveIsDriven: the topology changed and the control's curves are
+            part of the rig (deformed, or read by another node). Nothing
+            has changed when it raises.
     """
     if not shapes_data:
         return
@@ -190,13 +198,12 @@ def _apply_shapes_data(
             _set_cv_positions(shape, s.get("cv_positions", []), strict=strict)
         return
 
-    # Topology differs — must rebuild. Warn because connections will break.
+    # Topology differs: rebuild the curves into the existing shape nodes.
+    reason = driven_reason(cmds, transform)
+    if reason:
+        raise CurveIsDriven(reason)
     if existing:
-        log.warning(
-            "snapshot: topology of %s changed since save — rebuilding shapes "
-            "(any incoming connections to the old shape nodes will be lost)",
-            transform,
-        )
+        log.info("snapshot: the curves of %s changed since save; rebuilding them", transform)
 
     temp_nodes: list[str] = []
     for s in shapes_data:
@@ -226,16 +233,18 @@ def _apply_shapes_data(
     if not temp_nodes:
         return
 
-    old_shapes = cmds.listRelatives(transform, shapes=True, fullPath=True) or []
-    if old_shapes:
-        cmds.delete(old_shapes)
-
-    for index, tnode in enumerate(temp_nodes):
-        for sh in cmds.listRelatives(tnode, shapes=True, fullPath=True) or []:
-            parented = cmds.parent(sh, transform, relative=True, shape=True) or []
-            if shape_names is not None:
-                cmds.rename(parented[0], shape_names[index])
-        cmds.delete(tnode)
+    new_curves = [sh for tnode in temp_nodes for sh in list_curve_shapes(cmds, tnode)]
+    if not new_curves:  # nothing was built: leave the control as it is
+        cmds.delete(temp_nodes)
+        return
+    try:
+        shapes = swap_curves(cmds, transform, new_curves)
+    finally:
+        cmds.delete(temp_nodes)
+    if shape_names is not None:
+        for shape, name in zip(shapes, shape_names):
+            if shape.rpartition("|")[2] != name:
+                cmds.rename(shape, name)
 
 
 def _curve_cv_count(shape: str) -> int:
@@ -253,7 +262,7 @@ def _curve_cv_count(shape: str) -> int:
         sel = om.MSelectionList()
         sel.add(shape)
         fn = om.MFnNurbsCurve(sel.getDagPath(0))
-        n = fn.numCVs
+        n = int(fn.numCVs)
         if not isinstance(n, int):
             raise TypeError("OM2 not available in this context")
         return n
@@ -871,6 +880,11 @@ def load_scene_snapshot(path: str) -> LoadResult:
                     # captured — see SNAPSHOT_VERSION history above.
                     color_utils.apply_override_color(curve_shapes, entry.get("color"))
                 _apply_pivot(target, entry.get("pivot"))
+            except CurveIsDriven as reason:
+                log.warning("snapshot: skipped %s -- its curves changed since the "
+                            "save and %s; rebuilding them would break the rig",
+                            name, reason)
+                continue
             except Exception:
                 log.exception("snapshot: failed to restore %s", name)
                 continue

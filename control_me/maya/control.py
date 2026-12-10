@@ -115,7 +115,7 @@ def _add_curve_shapes(node: str, curves: list) -> None:
             cmds.closeCurve(curve, ch=False, preserveShape=1,
                             replaceOriginal=True)
         curve_color = s_data.get("color")
-        for sh in (cmds.listRelatives(curve, shapes=True) or []):
+        for sh in (cmds.listRelatives(curve, shapes=True, fullPath=True) or []):
             new_sh = cmds.parent(sh, node, relative=True, shape=True)
             if curve_color and new_sh:
                 color.set_override_rgb(new_sh, curve_color)
@@ -138,7 +138,7 @@ class Control:
         Args:
             rgb: Tuple of (r, g, b) floats in 0-1 range.
         """
-        shapes = cmds.listRelatives(self.name, shapes=True) or []
+        shapes = cmds.listRelatives(self.name, shapes=True, fullPath=True) or []
         if shapes:
             color.set_override_rgb(shapes, rgb)
 
@@ -147,7 +147,7 @@ class Control:
     # ------------------------------------------------------------------
 
     def get_shapes(self) -> list:
-        return cmds.listRelatives(self.name, shapes=True) or []
+        return cmds.listRelatives(self.name, shapes=True, fullPath=True) or []
 
     def get_curve_shapes(self) -> list:
         """Non-intermediate nurbsCurve shapes only.

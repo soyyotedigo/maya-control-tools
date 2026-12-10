@@ -1,7 +1,7 @@
 # `control_me.api` — scripting ControlMe
 
-The public, stable surface of ControlMe. Ten functions: ask what's in the
-library, and build with it.
+The public, stable surface of ControlMe: ask what's in the library, share
+it, build with it, and save or restore a rig's controls.
 
 **Needs no window open.** The library lives in SQLite and every operation
 acts on the current Maya selection, so this runs the same in an interactive
@@ -90,6 +90,32 @@ compensating `rotatePivotTranslate` / `scalePivotTranslate`, restored all
 together so nothing moves on screen. A pivot attribute that is locked or
 connected is left alone. Files saved before v4 have no pivot and leave it
 untouched on load.
+
+### Component snapshots — require Maya
+
+For a rig build that owns a known set of controls. You name the controls; the
+selection and the rest of the scene are never touched.
+
+| Function | What it does |
+|---|---|
+| `save_controls_snapshot(path, controls)` | Writes those controls to the file. Entries already in the file for other controls are kept. |
+| `load_controls_snapshot(path, controls, allow_rebuild=False)` | Restores those controls from the file, matched by exact name only: no UUID or namespace fallback. |
+
+```python
+cm.save_controls_snapshot('controls.json', ['|rig|C_tail_ctl'])
+cm.load_controls_snapshot('controls.json', ['|rig|C_tail_ctl'], allow_rebuild=True)
+```
+
+As with scene snapshots, every curve, each curve's color and the pivot come
+back; TRS, hierarchy and animation stay with the rig. A control the file has
+no entry for is left as it is, and an entry for a control outside `controls`
+is never restored.
+
+**Errors raise.** A malformed file, a topology mismatch or a name collision is
+found before anything changes. An unexpected Maya failure while writing can
+leave part of the restore done, so Undo it. A control whose curves have a
+different structure is rebuilt only with `allow_rebuild=True`, and never when
+the shape is connected or protected.
 
 ## An unknown name is a no-op, not an error
 

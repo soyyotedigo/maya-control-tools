@@ -149,7 +149,9 @@ def get_nurbs_curve_data_or_none(
         space = OBJECT_SPACE
     return {
         "cv_positions": [(p.x, p.y, p.z) for p in fn.cvPositions(space)],
-        "degree": fn.degree,
+        # int(): Aztek's API hands back a callable int-like (_CInt), which
+        # its cmds then refuses as a callback where a number is due.
+        "degree": int(fn.degree),
         "knots": list(fn.knots()),
     }
 

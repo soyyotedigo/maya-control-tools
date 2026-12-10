@@ -4,7 +4,10 @@ Main window — wires together the outliner, image grid, toolbar, and Maya ops.
 
 from __future__ import annotations
 
+import logging
+import math
 import os
+from typing import Any
 
 from control_me.compat import QtCore, QtGui, QtWidgets
 from control_me.config import (
@@ -25,7 +28,7 @@ from control_me.model.shape_data import (
     decode_color,
     shape_labels,
 )
-from control_me.model.shape_service import ShapeService
+from control_me.model.shape_service import LibraryChangedElsewhere, ShapeService
 from control_me.presenter.control_presenter import (
     SLIDER_DEGREES_PER_SPAN,
     SLIDER_SPAN,
@@ -45,6 +48,7 @@ from control_me.views.maya_integration import (
     remove_selection_watch,
     remove_undo_watch,
     show_as_workspace_control,  # noqa: F401 — re-exported for launcher.py / install_control_me.py
+    watches_alive,
 )
 from control_me.views.menu_bar import MainMenuBar
 from control_me.views.settings_dialog import SettingsDialog
@@ -380,6 +384,14 @@ class _JumpToClickSlider(QtWidgets.QSlider):
         super().mouseReleaseEvent(event)
 
 
+def _finite(value: float) -> float:
+    """``float()`` accepts "nan" and "inf"; as a slider multiplier either
+    would poison every move, so treat them as unreadable."""
+    if not math.isfinite(value):
+        raise ValueError(f"not a finite number: {value!r}")
+    return value
+
+
 class ControlMe(QtWidgets.QWidget):
     """Main ControlMe window — works inside Maya or standalone."""
 
@@ -425,24 +437,17 @@ class ControlMe(QtWidgets.QWidget):
             self._load_shapes()
             self._restore_settings()
             self._setup_viewport_drop()
-            self._selection_job = install_selection_watch(
-                self._on_scene_selection_changed,
-                parent_ui=WORKSPACE_CONTROL_NAME if docked else None,
-            )
+            self._watch_parent = WORKSPACE_CONTROL_NAME if docked else None
+            # Every live scriptJob id, updated in place when they are
+            # reinstalled (see _ensure_scene_watches).
+            self._watch_ids: list[int] = []
+            self._install_scene_watches()
             # A scriptJob outlives the widget that made it, and this widget is
             # usually destroyed without a close (workspaceControl repopulation
-            # does setParent(None) + deleteLater). Bind the id by value so the
-            # slot never touches a half-deleted self.
-            _job = self._selection_job
-            self.destroyed.connect(lambda *_: remove_selection_watch(_job))
-            # Ctrl+Z / Ctrl+Y in Maya can change the CVs behind the panel's
-            # back, so the Reset buttons' remembered originals are dropped.
-            self._undo_jobs = install_undo_watch(
-                self._on_scene_undo_redo,
-                parent_ui=WORKSPACE_CONTROL_NAME if docked else None,
-            )
-            _undo_jobs = self._undo_jobs
-            self.destroyed.connect(lambda *_: remove_undo_watch(_undo_jobs))
+            # does setParent(None) + deleteLater). Bind the LIST by value, not
+            # self, so the slot never touches a half-deleted self.
+            _ids = self._watch_ids
+            self.destroyed.connect(lambda *_: remove_undo_watch(list(_ids)))
             # Set the correct initial enabled/disabled state for whatever
             # is (or isn't) already selected in Maya when the panel opens
             # -- the scriptJob just installed above only fires on a
@@ -2963,6 +2968,40 @@ class ControlMe(QtWidgets.QWidget):
         if width != self.toolbar_scroll.minimumWidth():
             self.toolbar_scroll.setMinimumWidth(width)
 
+    def _install_scene_watches(self) -> None:
+        """Install the scriptJobs that keep the panel in step with Maya:
+        the selection (what is greyed out, the bars' readings) and undo/redo
+        (Ctrl+Z can change the CVs behind the panel's back, so the Reset
+        buttons' remembered originals are dropped)."""
+        self._selection_job = install_selection_watch(
+            self._on_scene_selection_changed, parent_ui=self._watch_parent)
+        self._undo_jobs = install_undo_watch(
+            self._on_scene_undo_redo, parent_ui=self._watch_parent)
+        self._watch_ids[:] = [j for j in [self._selection_job, *self._undo_jobs]
+                              if j is not None]
+
+    def _ensure_scene_watches(self) -> None:
+        """Reinstall the scriptJobs if the host deleted them under us.
+
+        Seen live in Aztek: all three vanished while the panel stayed open,
+        and nothing in ControlMe's log killed them. With no selection watch
+        the panel never heard of a new selection, so Rot 90 and the Fine
+        adjust bars stayed greyed out with a control selected. Checked each
+        time the mouse comes into the panel -- just before it is used --
+        and logged, so the cause can still be found.
+        """
+        if self._selection_job is None or watches_alive(self._watch_ids):
+            return  # never installed / closed, or all there
+        log.warning("scene watch scriptJobs %s are gone; reinstalling", self._watch_ids)
+        for job_id in self._watch_ids:
+            remove_selection_watch(job_id)  # any that did survive
+        self._install_scene_watches()
+        self._on_scene_selection_changed()
+
+    def enterEvent(self, event) -> None:
+        self._ensure_scene_watches()
+        super().enterEvent(event)
+
     def _on_scene_selection_changed(self) -> None:
         """Maya's selection changed — both bars' readings are about the old one.
 
@@ -3473,14 +3512,26 @@ class ControlMe(QtWidgets.QWidget):
         self.menu_bar.redo_library_action.setEnabled(redo is not None)
 
     def _undo_library(self) -> None:
-        label = self._presenter.undo_library()  # reloads via library_replaced
-        if label:
-            log.info("Library undo: %s", label)
+        self._step_library(self._presenter.undo_library, "Undo")
 
     def _redo_library(self) -> None:
-        label = self._presenter.redo_library()
+        self._step_library(self._presenter.redo_library, "Redo")
+
+    def _step_library(self, step, verb: str) -> None:
+        try:
+            label = step()  # reloads via library_replaced
+        except LibraryChangedElsewhere as exc:
+            log.warning("Library %s refused: changed outside the panel (%s)",
+                        verb.lower(), exc)
+            QtWidgets.QMessageBox.warning(
+                self, f"{verb} Library",
+                "The library was changed outside this window (a script or "
+                "another Maya), so this step cannot be taken back without "
+                "losing that change.\n\nThe library undo history has been "
+                "cleared; your library is unchanged.")
+            return
         if label:
-            log.info("Library redo: %s", label)
+            log.info("Library %s: %s", verb.lower(), label)
 
     def _open_log(self) -> None:
         import subprocess
@@ -3520,40 +3571,90 @@ class ControlMe(QtWidgets.QWidget):
     # Settings persistence
     # ------------------------------------------------------------------
 
+    # Settings that are one widget's value, stored under one key: each is
+    # (key, widget, kind, default), kind being "bool", "text", "float" or
+    # "int". Restore and save both walk this list, so a setting added here
+    # cannot be saved and never read back, or the other way round. A
+    # default of None leaves the widget as built when nothing is saved.
+    def _simple_settings(self) -> list[tuple[str, Any, str, object]]:
+        dlg = self.settings_dialog
+        return [
+            ("replace_name", self.replace_name_cb, "bool", None),
+            ("replace_color", self.replace_color_cb, "bool", None),
+            ("scale_from_center", self.scale_center_cb, "bool", None),
+            ("rotate_from_center", self.rotate_center_cb, "bool", None),
+            ("mirror_left_token", dlg.mirror_left_token_edit, "text", None),
+            ("mirror_right_token", dlg.mirror_right_token_edit, "text", None),
+            ("mirror_center_token", dlg.mirror_center_token_edit, "text", None),
+            ("scale_multiplier", dlg.scale_multiplier_spin, "float", 1.0),
+            ("move_multiplier", dlg.move_multiplier_spin, "float", 3.0),
+            ("rotate_multiplier", dlg.rotate_multiplier_spin, "float", 1.0),
+            ("max_inline_subshapes", dlg.max_inline_subshapes_spin, "int",
+             MAX_INLINE_SUBSHAPES),
+        ]
+
+    _PARSERS = {
+        "bool": lambda raw: str(raw).lower() == "true",
+        "text": str,
+        "float": lambda raw: _finite(float(raw)),
+        "int": int,
+    }
+
+    def _setting(self, key: str, parse, default=None):
+        """Read one saved setting through ``parse``; ``default`` when it is
+        missing or unreadable. A preference left broken by a crash, a hand
+        edit or another version used to raise out of ``__init__``, and the
+        panel would not open at all."""
+        raw = self._settings.value(key)
+        if raw is None:
+            return default
+        try:
+            return parse(raw)
+        except (TypeError, ValueError, OverflowError):
+            log.warning("Ignoring unreadable setting %s=%r; using %r", key, raw, default)
+            return default
+
+    def _restore_layout_state(self, key: str, restore) -> None:
+        """``restoreGeometry``/``restoreState`` take a QByteArray and raise
+        TypeError on anything else; a bad value just keeps the default."""
+        raw = self._settings.value(key)
+        if raw is None:
+            return
+        try:
+            restore(raw)
+        except TypeError:
+            log.warning("Ignoring unreadable setting %s=%r", key, raw)
+
     def _restore_settings(self) -> None:
-        geo = self._settings.value("geometry")
-        if geo is not None:
-            self.restoreGeometry(geo)
-        splitter = self._settings.value("splitter")
-        if splitter is not None:
-            self.splitter.restoreState(splitter)
+        self._restore_layout_state("geometry", self.restoreGeometry)
+        self._restore_layout_state("splitter", self.splitter.restoreState)
         # Block signals while restoring so that valueChanged / currentTextChanged
         # do NOT fire _save_settings before the window has been shown.
         # Calling saveGeometry() from inside __init__ (before show()) returns
         # invalid data and would overwrite the correct saved geometry.
-        thumb_size = self._settings.value("thumb_size")
+        thumb_size = self._setting("thumb_size", int)
         if thumb_size is not None:
             self.image_view.size_slider.blockSignals(True)
-            self.image_view.size_slider.setValue(int(thumb_size))
+            self.image_view.size_slider.setValue(thumb_size)
             self.image_view.size_slider.blockSignals(False)
-            self.image_view.set_thumbnail_size(int(thumb_size))
+            self.image_view.set_thumbnail_size(thumb_size)
 
+        for key, widget, kind, default in self._simple_settings():
+            value = self._setting(key, self._PARSERS[kind], default)
+            if value is None:
+                continue
+            widget.blockSignals(True)
+            if kind == "bool":
+                widget.setChecked(value)
+            elif kind == "text":
+                widget.setText(value)
+            else:
+                widget.setValue(value)
+            widget.blockSignals(False)
 
-        replace_name = self._settings.value("replace_name")
-        if replace_name is not None:
-            self.replace_name_cb.setChecked(replace_name == "true")
-        replace_color = self._settings.value("replace_color")
-        if replace_color is not None:
-            self.replace_color_cb.setChecked(replace_color == "true")
-        scale_from_center = self._settings.value("scale_from_center")
-        if scale_from_center is not None:
-            self.scale_center_cb.setChecked(scale_from_center == "true")
         mirror_axis = self._settings.value("mirror_axis")
         if mirror_axis in ("X", "Y", "Z"):
             self.mirror_axis_combo.setCurrentText(mirror_axis)
-        mirror_left_token = self._settings.value("mirror_left_token")
-        if mirror_left_token is not None:
-            self.settings_dialog.mirror_left_token_edit.setText(mirror_left_token)
         raw_presets = self._settings.value("color_presets")
         if raw_presets:
             for btn, chunk in zip(self.color_preset_btns, str(raw_presets).split(";")):
@@ -3573,19 +3674,13 @@ class ControlMe(QtWidgets.QWidget):
             if len(rgb) == 3:
                 side_colors[side] = rgb
         self.settings_dialog.set_side_colors(side_colors)
-        mirror_center_token = self._settings.value("mirror_center_token")
-        if mirror_center_token is not None:
-            self.settings_dialog.mirror_center_token_edit.setText(mirror_center_token)
-        mirror_right_token = self._settings.value("mirror_right_token")
-        if mirror_right_token is not None:
-            self.settings_dialog.mirror_right_token_edit.setText(mirror_right_token)
 
         # Panel visibility -- blocked while restoring like everything else
         # here, then applied by hand, since the toggled signal that would
         # normally do it is blocked along with everything else.
         dlg = self.settings_dialog
-        show_search = self._settings.value("show_search")
-        show_search = True if show_search is None else show_search == "true"
+        as_bool = self._PARSERS["bool"]
+        show_search = self._setting("show_search", as_bool, True)
         dlg.show_search_cb.blockSignals(True)
         dlg.show_search_cb.setChecked(show_search)
         dlg.show_search_cb.blockSignals(False)
@@ -3594,8 +3689,7 @@ class ControlMe(QtWidgets.QWidget):
         self.menu_bar.show_search_action.blockSignals(False)
         self.outliner.search_frame.setVisible(show_search)
 
-        show_preview = self._settings.value("show_preview")
-        show_preview = True if show_preview is None else show_preview == "true"
+        show_preview = self._setting("show_preview", as_bool, True)
         dlg.show_preview_cb.blockSignals(True)
         dlg.show_preview_cb.setChecked(show_preview)
         dlg.show_preview_cb.blockSignals(False)
@@ -3605,10 +3699,7 @@ class ControlMe(QtWidgets.QWidget):
         self.outliner.preview.setVisible(show_preview)
         self._update_outliner_visibility()
 
-        show_control_settings = self._settings.value("show_control_settings")
-        show_control_settings = (
-            True if show_control_settings is None else show_control_settings == "true"
-        )
+        show_control_settings = self._setting("show_control_settings", as_bool, True)
         dlg.show_control_settings_cb.blockSignals(True)
         dlg.show_control_settings_cb.setChecked(show_control_settings)
         dlg.show_control_settings_cb.blockSignals(False)
@@ -3633,61 +3724,27 @@ class ControlMe(QtWidgets.QWidget):
         if rotate_axes is not None and set(str(rotate_axes)) <= {"x", "y", "z"}:
             for ax, btn in self.rotate_axis_btns.items():
                 btn.setChecked(ax in str(rotate_axes))
-        rotate_from_center = self._settings.value("rotate_from_center")
-        if rotate_from_center is not None:
-            self.rotate_center_cb.setChecked(rotate_from_center == "true")
 
-        fine_adjust = self._settings.value("fine_adjust_expanded")
+        fine_adjust = self._setting("fine_adjust_expanded", as_bool)
         if fine_adjust is not None:
-            self._set_fine_adjust_expanded(fine_adjust == "true")
+            self._set_fine_adjust_expanded(fine_adjust)
 
         for key, group in self.tool_groups.items():
-            expanded = self._settings.value(f"group_{key}_expanded")
+            expanded = self._setting(f"group_{key}_expanded", as_bool)
             if expanded is not None:
                 group.blockSignals(True)
-                group.set_expanded(expanded == "true")
+                group.set_expanded(expanded)
                 group.blockSignals(False)
 
-        # Scale/Move multipliers. 1x (no multiplication) is the default on
-        # a first run, so a fresh install behaves exactly as it did before
-        # this setting existed.
-        dlg = self.settings_dialog
-        scale_mult = self._settings.value("scale_multiplier")
-        dlg.scale_multiplier_spin.blockSignals(True)
-        dlg.scale_multiplier_spin.setValue(
-            float(scale_mult) if scale_mult is not None else 1.0
-        )
-        dlg.scale_multiplier_spin.blockSignals(False)
-        self._presenter.scale_multiplier = dlg.scale_multiplier_spin.value()
-
-        move_mult = self._settings.value("move_multiplier")
-        dlg.move_multiplier_spin.blockSignals(True)
-        dlg.move_multiplier_spin.setValue(
-            float(move_mult) if move_mult is not None else 3.0
-        )
-        dlg.move_multiplier_spin.blockSignals(False)
-        # Signals were blocked above, so push this by hand — the Move
-        # multiplier IS the slider's travel distance (see
+        # Signals were blocked above, so push the multipliers by hand — the
+        # Move multiplier IS the slider's travel distance (see
         # _on_move_multiplier_changed), and the presenter would otherwise
-        # keep its own 1.0 default and ignore what was just restored.
+        # keep its own defaults and ignore what was just restored.
+        self._presenter.scale_multiplier = dlg.scale_multiplier_spin.value()
         self._presenter.move_units_per_span = dlg.move_multiplier_spin.value()
-
-        rotate_mult = self._settings.value("rotate_multiplier")
-        dlg.rotate_multiplier_spin.blockSignals(True)
-        dlg.rotate_multiplier_spin.setValue(
-            float(rotate_mult) if rotate_mult is not None else 1.0
-        )
-        dlg.rotate_multiplier_spin.blockSignals(False)
         self._presenter.rotate_degrees_per_span = (
             SLIDER_DEGREES_PER_SPAN * dlg.rotate_multiplier_spin.value()
         )
-
-        max_inline = self._settings.value("max_inline_subshapes")
-        dlg.max_inline_subshapes_spin.blockSignals(True)
-        dlg.max_inline_subshapes_spin.setValue(
-            int(max_inline) if max_inline is not None else MAX_INLINE_SUBSHAPES
-        )
-        dlg.max_inline_subshapes_spin.blockSignals(False)
         self._presenter.max_inline_subshapes = dlg.max_inline_subshapes_spin.value()
 
         self._settings_restored = True
@@ -3705,21 +3762,15 @@ class ControlMe(QtWidgets.QWidget):
         self._settings.setValue("geometry", self.saveGeometry())
         self._settings.setValue("splitter", self.splitter.saveState())
         self._settings.setValue("thumb_size", self.image_view.size_slider.value())
-        self._settings.setValue("replace_name", str(self.replace_name_cb.isChecked()).lower())
-        self._settings.setValue("replace_color", str(self.replace_color_cb.isChecked()).lower())
-        self._settings.setValue(
-            "scale_from_center", str(self.scale_center_cb.isChecked()).lower()
-        )
+        for key, widget, kind, _default in self._simple_settings():
+            if kind == "bool":
+                value = str(widget.isChecked()).lower()
+            elif kind == "text":
+                value = widget.text()
+            else:
+                value = widget.value()
+            self._settings.setValue(key, value)
         self._settings.setValue("mirror_axis", self.mirror_axis_combo.currentText())
-        self._settings.setValue(
-            "mirror_left_token", self.settings_dialog.mirror_left_token_edit.text()
-        )
-        self._settings.setValue(
-            "mirror_right_token", self.settings_dialog.mirror_right_token_edit.text()
-        )
-        self._settings.setValue(
-            "mirror_center_token", self.settings_dialog.mirror_center_token_edit.text()
-        )
         self._settings.setValue(
             "color_presets",
             ";".join(
@@ -3734,28 +3785,12 @@ class ControlMe(QtWidgets.QWidget):
         self._settings.setValue("move_axes", self._checked_move_axes())
         self._settings.setValue("rotate_axis", self._checked_rotate_axes())
         self._settings.setValue(
-            "rotate_from_center", str(self.rotate_center_cb.isChecked()).lower()
-        )
-        self._settings.setValue(
             "fine_adjust_expanded", str(self._fine_adjust_expanded).lower()
         )
         for key, group in self.tool_groups.items():
             self._settings.setValue(
                 f"group_{key}_expanded", str(group.is_expanded()).lower()
             )
-        self._settings.setValue(
-            "scale_multiplier", self.settings_dialog.scale_multiplier_spin.value()
-        )
-        self._settings.setValue(
-            "move_multiplier", self.settings_dialog.move_multiplier_spin.value()
-        )
-        self._settings.setValue(
-            "rotate_multiplier", self.settings_dialog.rotate_multiplier_spin.value()
-        )
-        self._settings.setValue(
-            "max_inline_subshapes",
-            self.settings_dialog.max_inline_subshapes_spin.value(),
-        )
         self._settings.setValue(
             "show_search", str(self.settings_dialog.show_search_cb.isChecked()).lower()
         )
@@ -3768,11 +3803,14 @@ class ControlMe(QtWidgets.QWidget):
         )
 
     def closeEvent(self, event) -> None:
-        import traceback
+        log.info("closeEvent triggered — saving settings")
+        if log.isEnabledFor(logging.DEBUG):
+            import traceback
 
-        # Capture the call stack so we can see *what* triggered the close.
-        stack = "".join(traceback.format_stack()[:-1])
-        log.info("closeEvent triggered — saving settings\nCall stack:\n%s", stack)
+            # The call stack shows *what* triggered the close; only worth
+            # its many lines when debugging an unexpected close.
+            log.debug("closeEvent call stack:\n%s",
+                      "".join(traceback.format_stack()[:-1]))
         # A slider drag closes its undo chunk on sliderReleased. Tearing the
         # panel down mid-drag means that event never fires, so close the
         # chunk here instead — an open chunk outlives the window and would
@@ -3796,6 +3834,7 @@ class ControlMe(QtWidgets.QWidget):
         self._selection_job = None
         remove_undo_watch(self._undo_jobs)
         self._undo_jobs = []
+        self._watch_ids.clear()
         log.info("closeEvent complete — window is closing")
         # Pairs with log_environment()'s startup banner. A log that ends
         # without this line says Maya went down with ControlMe open, which is

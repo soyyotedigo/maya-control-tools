@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING
 
 from control_me.compat import QtCore, is_maya
 from control_me.config import MAX_INLINE_SUBSHAPES
-from control_me.model.shape_service import ShapeService
+from control_me.model.shape_service import LibraryChangedElsewhere, ShapeService
 
 if TYPE_CHECKING:
     from control_me.maya.operations import (
@@ -793,15 +793,23 @@ class ControlPresenter(QtCore.QObject):
 
     def undo_library(self) -> str | None:
         """Take back the last library change; the view reloads through
-        ``library_replaced``. Returns the step's label, or None."""
-        label = self._svc.undo()
-        if label is not None:
-            self.library_replaced.emit()
-        return label
+        ``library_replaced``. Returns the step's label, or None.
+
+        When the library changed outside the panel the service refuses
+        (``LibraryChangedElsewhere``, re-raised for the view to explain);
+        the view still reloads, since what it shows is out of date."""
+        return self._step_library(self._svc.undo)
 
     def redo_library(self) -> str | None:
         """Re-apply the last undone library change. See ``undo_library``."""
-        label = self._svc.redo()
+        return self._step_library(self._svc.redo)
+
+    def _step_library(self, step) -> str | None:
+        try:
+            label = step()
+        except LibraryChangedElsewhere:
+            self.library_replaced.emit()
+            raise
         if label is not None:
             self.library_replaced.emit()
         return label
@@ -965,6 +973,12 @@ class ControlPresenter(QtCore.QObject):
         return save_selection_snapshot(dest_path)
 
     def load_scene_snapshot(self, src_path: str):
-        """Restore controls from a snapshot file. Returns ``LoadResult``."""
+        """Restore controls from a snapshot file. Returns ``LoadResult``.
+
+        Loading rewrites the controls' shapes, so the Reset buttons'
+        originals go too -- like Mirror and Replace Control."""
         from control_me.maya.scene_snapshot import load_scene_snapshot
-        return load_scene_snapshot(src_path)
+        try:
+            return load_scene_snapshot(src_path)
+        finally:
+            self.invalidate_cv_snapshots()

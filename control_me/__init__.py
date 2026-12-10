@@ -7,5 +7,5 @@ ControlMe — Maya rig control shape library manager.
 # pip installs, so the runtime reads this literal instead of parsing the TOML.
 # tests/test_project_metadata.py enforces that both stay identical -- bump
 # them together on every change.
-__version__ = "1.118.3"
+__version__ = "1.118.25"
 __author__ = "Cesar Daniel Franco"
