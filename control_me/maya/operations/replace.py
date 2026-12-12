@@ -62,7 +62,9 @@ def _name_shapes_after(node: str) -> None:
     ``<node>Shape1``, ``<node>Shape2``... for several. The swapped-in curves
     otherwise keep the temporary library node's names (``curveShape1``)."""
     leaf = node.rpartition("|")[2]
-    curves = list_curve_shapes(cmds, node)
+    # visible_only: an intermediate curve is the rig's (a deformer's
+    # "Orig", a surplus curve swap_curves kept), named by the rig.
+    curves = list_curve_shapes(cmds, node, visible_only=True)
     if len(curves) == 1:
         names = [f"{leaf}Shape"]
     else:
@@ -103,27 +105,27 @@ def replace_control(
     custom attrs; only their geometry changes. A library shape with more
     curves adds shapes that copy the first one's presentation (visibility
     and its drivers, display, custom attrs); one with fewer removes the
-    extra shapes, leaving the nodes that drove them in place.
+    extra shapes, leaving the nodes that drove them in place, or keeps one
+    hidden when the rig runs on it (see ``curve_swap.swap_curves``).
+    Intermediate curves under the control are never moved, recoloured or
+    renamed.
 
     Returns:
         The final Maya transform node name (may differ from *node* when
         ``replace_name=True`` and the node was successfully renamed).
 
     Raises:
-        CurveIsDriven: the control's curves are deformed or their CVs are
-            driven, or a curve the replace would remove feeds another node.
-            Nothing has changed when it raises.
+        CurveIsDriven: a curve that would take the new geometry is deformed,
+            has driven CVs or is read by another node. Nothing has changed
+            when it raises.
     """
-    reason = driven_reason(cmds, node)
-    if reason:
-        raise CurveIsDriven(reason)
 
     # ── 0. Capture existing color override so we can restore it after swap ──
     # Read ALL override attrs (not just RGB) so index-based colors (the
     # standard Maya integer palette) are preserved as well as RGB overrides.
     original_color_attrs: dict | None = None
     if not replace_color:
-        pre_shapes = list_curve_shapes(cmds, node)
+        pre_shapes = list_curve_shapes(cmds, node, visible_only=True)
         if pre_shapes:
             original_color_attrs = color.read_override_color(pre_shapes[0])
 
@@ -132,7 +134,7 @@ def replace_control(
     # scene contains multiple nodes with the same short name.
     # openMaya fast path: bulk-read all CVs in one API call per shape.
     old_cv_pos: list[tuple[float, float, float]] = []
-    old_shapes_full = list_curve_shapes(cmds, node)
+    old_shapes_full = list_curve_shapes(cmds, node, visible_only=True)
     for sh in old_shapes_full:
         old_cv_pos.extend(om2_utils.get_nurbs_cv_positions(sh))
 
@@ -157,6 +159,12 @@ def replace_control(
 
     # ── 2. Build replacement: normalised, centred at world origin ─────────
     temp_node = Control.create_from_db(shape)
+    # Checked now, when the curve count is known: only the curves that take
+    # new geometry must be free; a surplus one the rig uses is kept hidden.
+    reason = driven_reason(cmds, node, rewritten=len(list_curve_shapes(cmds, temp_node)))
+    if reason:
+        cmds.delete(temp_node)
+        raise CurveIsDriven(reason)
     temp_ctrl = Control(name=temp_node)
     temp_ctrl.normalize_scale()
 
@@ -207,11 +215,7 @@ def replace_control(
     # also carries a mesh (or any other shape) must keep it.
     new_curves = list_curve_shapes(cmds, temp_node)
     new_colors = [color.read_override_color(sh) for sh in new_curves]
-    try:
-        swap_curves(cmds, node, new_curves)
-    except CurveIsDriven:
-        cmds.delete(temp_node)
-        raise
+    swap_curves(cmds, node, new_curves)
     cmds.delete(temp_node)
 
     # Restore old object-space center so the shape sits where the original was.
@@ -219,7 +223,7 @@ def replace_control(
     if abs(ocx) > 1e-4 or abs(ocy) > 1e-4 or abs(ocz) > 1e-4:
         # By hand, not cmds.move: Aztek's object-space move of CVs goes in
         # another direction on a rotated control (see _cv_io).
-        _cv_io.offset_cvs(cmds, list_curve_shapes(cmds, node), old_center)
+        _cv_io.offset_cvs(cmds, list_curve_shapes(cmds, node, visible_only=True), old_center)
 
     # Note: deliberately NOT calling cmds.xform(node, centerPivots=True) here.
     # The transform's pivot is a user-owned property — a shape swap must not
@@ -232,7 +236,7 @@ def replace_control(
     # The kept shapes still carry their old colour, so each curve takes the
     # library curve's own colour or has its colour cleared -- never by
     # turning the override off when it also hides or templates the curve.
-    new_shapes = list_curve_shapes(cmds, node)
+    new_shapes = list_curve_shapes(cmds, node, visible_only=True)
     if replace_color:
         _clear_transform_color(node)
         for sh, curve_color in zip(new_shapes, new_colors):

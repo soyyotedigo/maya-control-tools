@@ -31,6 +31,16 @@ convention and is not itemised here.
 
 ### Fixed
 
+- ControlMe 1.119.0: **Replace** with a shape of fewer curves no longer
+  skips a control whose extra curve is only in a set: the curve goes and
+  the control stays in the set. An extra curve the rig runs on (another
+  node reads it, or it is deformed) is now kept, hidden, instead of the
+  whole control being skipped; the Script Editor names it. **Mirror** and
+  **Load Scene Controls** do the same.
+- ControlMe 1.119.0: **Replace** no longer moves, recolours or renames the
+  hidden (intermediate) curves under a control, such as a deformer's
+  "Orig" curve; it changed what they fed. It also sizes the new shape from
+  the visible curves only.
 - ControlMe 1.118.25: the CI workflow also runs the whole test suite in
   Aztek 2.2529, installed from Aztek's own Ubuntu package, next to every
   Maya version.
@@ -248,6 +258,9 @@ convention and is not itemised here.
 
 ### Changed
 
+- ControlMe 1.119.1: the repository carries the test suite and runs it
+  on every change, in every Maya from 2022 to 2027 and in Aztek 2.2529;
+  the README shows its result and an Aztek badge.
 - ControlMe 1.118.24: the ten README demo recordings were made again on a
   simple FK robot rig built for them, instead of a third-party character.
 - ControlMe 1.118.21: the README shows ControlMe at work in ten short

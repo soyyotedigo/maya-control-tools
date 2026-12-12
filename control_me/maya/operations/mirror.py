@@ -8,7 +8,7 @@ import maya.cmds as cmds
 from control_me.logging_config import log
 from control_me.maya import color, om2_utils
 from control_me.maya.control import list_curve_shapes
-from control_me.maya.curve_swap import CurveIsDriven, swap_curves
+from control_me.maya.curve_swap import swap_curves
 from control_me.maya.operations._selection import selected_transforms
 from control_me.maya.operations.undo import undo_chunk
 from control_me.model.shape_data import same_topology
@@ -358,14 +358,7 @@ def _rebuild_mirror(src: str, dst: str, src_world: list[list],
         cmds.delete(child)
     dup_shapes = list_curve_shapes(cmds, dup, visible_only=True)
 
-    try:
-        shapes = swap_curves(cmds, dst, dup_shapes)
-    except CurveIsDriven as reason:
-        cmds.delete(dup)
-        log.warning("%r has fewer curves than %r and %s; mirroring would "
-                    "disconnect it, so it was skipped",
-                    dst, src.rpartition("|")[2], reason)
-        return False
+    shapes = swap_curves(cmds, dst, dup_shapes)
     added = [cmds.rename(sh, _shape_name(dst, i))
              for i, sh in enumerate(shapes) if i >= len(dst_shapes)]
     cmds.delete(dup)

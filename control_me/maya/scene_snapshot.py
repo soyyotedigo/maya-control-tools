@@ -184,9 +184,10 @@ def _apply_shapes_data(
     shapes under the transform (a mesh) are never touched.
 
     Raises:
-        CurveIsDriven: the topology changed and the control's curves are
-            part of the rig (deformed, or read by another node). Nothing
-            has changed when it raises.
+        CurveIsDriven: the topology changed and a curve that would take
+            saved geometry is part of the rig (deformed, or read by another
+            node). Nothing has changed when it raises. A surplus curve the
+            rig uses is kept hidden instead (see ``swap_curves``).
     """
     if not shapes_data:
         return
@@ -199,7 +200,8 @@ def _apply_shapes_data(
         return
 
     # Topology differs: rebuild the curves into the existing shape nodes.
-    reason = driven_reason(cmds, transform)
+    rewritten = sum(1 for s in shapes_data if s.get("cv_positions"))
+    reason = driven_reason(cmds, transform, rewritten=rewritten)
     if reason:
         raise CurveIsDriven(reason)
     if existing:

@@ -2,9 +2,11 @@
 
 Maya tool for creating, replacing and managing rig control shapes (NURBS curves) with a PySide2/PySide6 UI.
 
+[![Test Suite](https://github.com/soyyotedigo/maya-control-tools/actions/workflows/test-maya-versions.yml/badge.svg)](https://github.com/soyyotedigo/maya-control-tools/actions/workflows/test-maya-versions.yml)
 ![Python](https://img.shields.io/badge/python-3.7%2B-blue)
 ![Maya](https://img.shields.io/badge/Maya-2022%2B-orange)
 ![UI](https://img.shields.io/badge/UI-PySide2%20%7C%20PySide6-green)
+![Aztek](https://img.shields.io/badge/Aztek-2.2529-purple)
 
 ---
 
@@ -100,7 +102,7 @@ file; **Load Scene Controls** puts them back, in place.
 
 - **Browse** a library of 13 built-in NURBS primitives — circle, square, triangle, arrow, double arrow, cross, cube, diamond, locator, four arrow, three arrow, octahedron, and cone — with live search and QPainter-rendered previews
 - **Apply** a shape to any selected node in one click
-- **Replace** the shape on an existing control **without losing its connections, pivot, or position** — the hard part of rigging pipeline work. What the rig hangs on the curves (an IK/FK switch's visibility, custom attributes) stays, even when the new shape has more or fewer curves; a control whose curve is itself part of the rig (deformed, or a blendShape target) is skipped and listed in the Script Editor
+- **Replace** the shape on an existing control **without losing its connections, pivot, or position** — the hard part of rigging pipeline work. What the rig hangs on the curves (an IK/FK switch's visibility, custom attributes) stays, even when the new shape has more or fewer curves. With fewer, an extra curve the rig runs on is kept, hidden, instead of deleted; a control whose curve is itself part of the rig (deformed, or a blendShape target) is skipped and listed in the Script Editor
 - **Extract shapes** from existing geometry (mesh edges, NURBS surface isoparms or existing curves) and save them as custom controls to your library
 - **Combine** multiple curves into one control (multi-curve shapes), with inline expand/collapse in both panels
 - **Join** touching curves into one continuous curve — across separate shapes, a single combined shape, or a combined control's sub-shapes; linear wireframes (even branching ones like a sphere captured per edge) are walked into a single curve without changing the silhouette

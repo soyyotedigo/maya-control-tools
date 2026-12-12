@@ -9,7 +9,8 @@ also deletes the utility nodes (a ``reverse``...) that fed nothing else.
 Replace, Mirror and snapshot loading all reshape controls through
 :func:`swap_curves`, which rewrites each existing shape's geometry in place,
 gives any added curve the first shape's presentation and drivers, and
-removes surplus curves without taking the rig's nodes with them.
+removes surplus curves without taking the rig's nodes with them -- or, when
+a surplus curve is itself part of the rig, keeps it hidden.
 
 Every function takes ``mc``, the caller's own ``maya.cmds`` reference (as
 ``list_curve_shapes`` does), so a unit test's per-module ``cmds`` patch
@@ -26,7 +27,7 @@ class CurveIsDriven(RuntimeError):
     CVs, a curve another node reads), so reshaping it would break the rig."""
 
 
-def driven_reason(mc, node: str) -> str | None:
+def driven_reason(mc, node: str, rewritten: int | None = None) -> str | None:
     """Why ``node``'s curves cannot be rewritten, or None when they can.
 
     Plain construction history (a ``makeNurbCircle``, or the
@@ -34,19 +35,32 @@ def driven_reason(mc, node: str) -> str | None:
     deformer is not, nor CVs the rig drives, nor a curve another node
     reads -- a blink's blendShape target, a motion path: there the shape
     is the rig, and changing it moves or breaks what reads it.
+
+    ``rewritten``: how many of the curves will take new geometry, the
+    first ones (see :func:`swap_curves`). The rest are surplus, and
+    :func:`swap_curves` keeps a driven one hidden rather than change it.
+    None checks every curve.
     """
-    for sh in list_curve_shapes(mc, node, visible_only=True):
-        history = mc.listHistory(sh, pruneDagObjects=True) or []
-        deformers = mc.ls(history, type="geometryFilter") if history else []
-        if deformers:
-            return f"it is deformed by {deformers[0]}"
-        if mc.listConnections(f"{sh}.controlPoints", source=True, destination=False):
-            return "its CVs are driven by connections"
-        readers = (mc.listConnections(f"{sh}.worldSpace", source=False, destination=True)
-                   or []) + (mc.listConnections(f"{sh}.local", source=False,
-                                                destination=True) or [])
-        if readers:
-            return f"its curve is read by {readers[0]}"
+    for sh in list_curve_shapes(mc, node, visible_only=True)[:rewritten]:
+        reason = _shape_reason(mc, sh)
+        if reason:
+            return reason
+    return None
+
+
+def _shape_reason(mc, sh: str) -> str | None:
+    """Why the curve ``sh`` is part of the rig (see ``driven_reason``)."""
+    history = mc.listHistory(sh, pruneDagObjects=True) or []
+    deformers = mc.ls(history, type="geometryFilter") if history else []
+    if deformers:
+        return f"it is deformed by {deformers[0]}"
+    if mc.listConnections(f"{sh}.controlPoints", source=True, destination=False):
+        return "its CVs are driven by connections"
+    readers = (mc.listConnections(f"{sh}.worldSpace", source=False, destination=True)
+               or []) + (mc.listConnections(f"{sh}.local", source=False,
+                                            destination=True) or [])
+    if readers:
+        return f"its curve is read by {readers[0]}"
     return None
 
 
@@ -145,6 +159,25 @@ def outgoing_plugs(mc, shape: str) -> list[str]:
     return mc.listConnections(shape, source=False, destination=True, plugs=True) or []
 
 
+def rig_outputs(mc, shape: str) -> list[str]:
+    """``shape``'s outgoing plugs, less its set memberships.
+
+    Being in a set (``instObjGroups`` -> ``dagSetMembers``) is not
+    something the rig runs on: a deleted curve just leaves the set, and the
+    control and its other curves are still in it.
+    """
+    pairs = mc.listConnections(shape, source=False, destination=True,
+                               connections=True, plugs=True) or []
+    outputs = []
+    for local, remote in zip(pairs[0::2], pairs[1::2]):
+        attr = local.partition(".")[2]
+        if attr.startswith(("instObjGroups", "iog")) and mc.objectType(
+                remote.partition(".")[0], isAType="objectSet"):
+            continue
+        outputs.append(remote)
+    return outputs
+
+
 def remove_curve(mc, shape: str) -> None:
     """Delete a curve shape without taking the rig's nodes with it.
 
@@ -168,29 +201,40 @@ def swap_curves(mc, node: str, new_curves: list[str]) -> list[str]:
     deletes afterwards. ``node``'s existing curves take their geometry in
     order, so every connection and custom attr on them stays. Extra new
     curves are parented under ``node`` and copy the first existing curve's
-    presentation (visibility and its drivers, display, custom attrs);
-    surplus existing curves are removed, leaving the nodes that drove them.
+    presentation (visibility and its drivers, display, custom attrs).
 
-    Returns ``node``'s curve shapes afterwards, in order.
+    Surplus existing curves are removed, leaving the nodes that drove them
+    -- unless one is part of the rig (another node reads it or it is
+    deformed; a set membership does not count, see ``rig_outputs``). That
+    one is kept as it is, made an intermediate object: not drawn, but still
+    evaluated, so what reads it keeps working. A warning names it.
 
-    Raises:
-        CurveIsDriven: a curve that would be removed feeds another node.
-            Nothing has changed when it raises.
+    Returns ``node``'s visible curve shapes afterwards, in order.
     """
     old_shapes = list_curve_shapes(mc, node, visible_only=True)
     surplus = old_shapes[len(new_curves):]
-    feeding = [plug for sh in surplus for plug in outgoing_plugs(mc, sh)]
-    if feeding:
-        raise CurveIsDriven(
-            f"it would lose a curve, and that curve feeds {feeding[0]}")
+    leaf = node.rpartition("|")[2]
+    hidden = []
+    for sh in surplus:
+        reason = _shape_reason(mc, sh)
+        outputs = rig_outputs(mc, sh)
+        if reason or outputs:
+            mc.setAttr(f"{sh}.intermediateObject", True)
+            hidden.append(sh)
+            log.warning(
+                "%s: kept the curve %s hidden -- %s; deleting it would break "
+                "the rig.", leaf, sh.rpartition("|")[2],
+                reason or f"it feeds {outputs[0]}")
     for old, new in zip(old_shapes, new_curves):
         mc.delete(old, constructionHistory=True)  # bake a makeNurbCircle and the like
         write_curve(old, curve_data(new))
     for sh in surplus:
-        remove_curve(mc, sh)
+        if sh not in hidden:
+            remove_curve(mc, sh)
     # Baking a frozen curve's history leaves its "Orig" input behind.
     for sh in list_curve_shapes(mc, node):
-        if (mc.objExists(sh) and mc.getAttr(f"{sh}.intermediateObject")
+        if (sh not in hidden and mc.objExists(sh)
+                and mc.getAttr(f"{sh}.intermediateObject")
                 and not outgoing_plugs(mc, sh)):
             mc.delete(sh)
     kept = old_shapes[:len(new_curves)]
