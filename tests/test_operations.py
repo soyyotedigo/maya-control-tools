@@ -2473,8 +2473,9 @@ def _instanced_cmds(instanced: bool = True) -> MagicMock:
         if kwargs.get("allParents"):
             return ["A", "B"] if instanced else [node.split("|")[1]]
         if kwargs.get("shapes"):
-            name = "sharedShape" if instanced else f"{node}Shape"
-            return [f"|{node}|{name}"]
+            leaf = node.lstrip("|")  # selected_transforms gives full paths
+            name = "sharedShape" if instanced else f"{leaf}Shape"
+            return [f"|{leaf}|{name}"]
         return []
 
     m.ls.side_effect = ls

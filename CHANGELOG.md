@@ -31,6 +31,15 @@ convention and is not itemised here.
 
 ### Fixed
 
+- ControlMe 1.119.2: **By side**, **Width**, the colour presets and every
+  size, move and rotate control now work on a rig where two controls share
+  a name under different groups (both hands' `leftHand_CTRL`, say). They
+  stopped with "More than one object matches name" before.
+- ControlMe 1.119.2: a **colour preset** or **By side** on a selection
+  that holds a control whose colour the rig owns (its shape in a display
+  layer, or the override locked or connected) colours every other control
+  and leaves that one as it is, with a warning in the Script Editor. Before,
+  the whole click failed and nothing changed colour.
 - ControlMe 1.119.0: **Replace** with a shape of fewer curves no longer
   skips a control whose extra curve is only in a set: the curve goes and
   the control stays in the set. An extra curve the rig runs on (another
@@ -258,6 +267,11 @@ convention and is not itemised here.
 
 ### Changed
 
+- ControlMe 1.119.2: a shorter README, with three demos in place of the
+  ten: Replace, resize and colour on Autodesk's Emma rig; Create from a
+  gear's outline and a NURBS flower; and the library (search, Combine,
+  sub-shapes, colour, the 3D preview). Emma is credited under its CC BY-NC-SA
+  3.0 licence.
 - ControlMe 1.119.1: the repository carries the test suite and runs it
   on every change, in every Maya from 2022 to 2027 and in Aztek 2.2529;
   the README shows its result and an Aztek badge.

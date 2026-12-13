@@ -19,7 +19,7 @@ def set_selected_controls_color(rgb: tuple[float, float, float]) -> int:
     so the whole batch is a single Ctrl+Z. Returns the number of transforms
     recoloured (``0`` when nothing is selected).
     """
-    sel = selected_transforms(cmds)
+    sel = selected_transforms(cmds, long=True)
     if not sel:
         return 0
     with undo_chunk("Set Control Color"):
@@ -37,7 +37,7 @@ def reset_selected_controls_color() -> int:
     one undo chunk. Returns the number of transforms reset (``0`` when nothing
     is selected).
     """
-    sel = selected_transforms(cmds)
+    sel = selected_transforms(cmds, long=True)
     if not sel:
         return 0
     with undo_chunk("Reset Control Color"):
@@ -74,7 +74,7 @@ def set_selected_controls_color_by_side(
     """
     from control_me.maya.operations.mirror import side_of
 
-    sel = selected_transforms(cmds)
+    sel = selected_transforms(cmds, long=True)
     if not sel:
         return 0
     palette = {**SIDE_COLORS, **(colors or {})}
@@ -96,7 +96,7 @@ def set_selected_line_width(width: float) -> int:
     One undo chunk. Returns the number of transforms changed (``0`` when
     nothing is selected).
     """
-    sel = selected_transforms(cmds)
+    sel = selected_transforms(cmds, long=True)
     if not sel:
         return 0
     value = float(width) if width > 0 else -1.0

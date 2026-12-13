@@ -186,7 +186,7 @@ def rotate_selected_cvs(axis: str, degrees: float) -> int:
         The number of transforms that were rotated (``0`` when nothing
         was selected).
     """
-    sel = selected_transforms(cmds)
+    sel = selected_transforms(cmds, long=True)
     if not sel:
         return 0
     direction = "+" if degrees > 0 else "-"
@@ -217,7 +217,7 @@ def scale_selected_cvs(factor: float, axes: str = "xyz",
     """
     if abs(factor - 1.0) < 1e-6 or not axes:
         return 0
-    sel = selected_transforms(cmds)
+    sel = selected_transforms(cmds, long=True)
     if not sel:
         return 0
 
@@ -254,7 +254,7 @@ class _DragSession:
     def _open_chunk(chunk_name: str) -> "List[str] | None":
         """Return the selected transforms and open the chunk, or ``None``
         when nothing is selected (so callers skip the chunk entirely)."""
-        sel = selected_transforms(cmds)
+        sel = selected_transforms(cmds, long=True)
         if not sel:
             return None
         open_undo_chunk(cmds, chunk_name)
@@ -445,7 +445,7 @@ def center_selected_cvs_on_pivot() -> int:
     Returns the number of controls actually moved. One undo chunk for the
     lot, so one Ctrl+Z puts them all back.
     """
-    sel = selected_transforms(cmds)
+    sel = selected_transforms(cmds, long=True)
     if not sel:
         return 0
 
@@ -512,7 +512,7 @@ def center_selected_pivots_on_cvs() -> int:
 
     Returns the number of controls whose pivot moved. One undo chunk.
     """
-    sel = selected_transforms(cmds)
+    sel = selected_transforms(cmds, long=True)
     if not sel:
         return 0
 
@@ -533,7 +533,7 @@ def move_selected_cvs(distance: float, axes: str = "x") -> int:
     """
     if abs(distance) < 1e-9 or not axes:
         return 0
-    sel = selected_transforms(cmds)
+    sel = selected_transforms(cmds, long=True)
     if not sel:
         return 0
 
@@ -658,7 +658,7 @@ def rotate_selected_cvs_around(degrees: float, axes: str = "y",
     """
     if abs(degrees) < 1e-9 or not axes:
         return 0
-    sel = selected_transforms(cmds)
+    sel = selected_transforms(cmds, long=True)
     if not sel:
         return 0
     with undo_chunk(f"Rotate CV {axes.upper()}"):
@@ -767,7 +767,7 @@ def ensure_snapshots_for_selection(snapshots: dict[str, CvSnapshot]) -> None:
     changed since the snapshot was taken (e.g. Replace Control was called),
     the stale entry is discarded and re-captured.
     """
-    sel = selected_transforms(cmds)
+    sel = selected_transforms(cmds, long=True)
     for node in sel:
         if node in snapshots:
             current_shapes = set(
@@ -794,7 +794,7 @@ def reset_selected_cvs(
     """
     if not axes:
         return 0
-    sel = selected_transforms(cmds)
+    sel = selected_transforms(cmds, long=True)
     targets = [n for n in sel if n in snapshots]
     if not targets:
         return 0

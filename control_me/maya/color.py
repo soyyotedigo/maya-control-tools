@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import maya.cmds as cmds
 
+from control_me.logging_config import log
+
 _RGB_ATTRS = ("overrideColorR", "overrideColorG", "overrideColorB")
 
 
@@ -53,9 +55,29 @@ def apply_override_color(shapes: list[str], attrs: dict | None, *, strict: bool 
                 pass
 
 
+_SET_RGB_ATTRS = ("overrideEnabled", "overrideRGBColors") + _RGB_ATTRS
+
+
+def _settable(plug: str) -> bool:
+    try:
+        return bool(cmds.getAttr(plug, settable=True))
+    except Exception:  # a host without the flag: let setAttr decide
+        return True
+
+
 def set_override_rgb(shapes: list[str], rgb: tuple[float, float, float]) -> None:
-    """Enable RGB colour override on every shape and set it to *rgb*."""
+    """Enable RGB colour override on every shape and set it to *rgb*.
+
+    A shape whose override the rig owns (a display layer holding the shape,
+    a locked or connected attr) is left as it is and logged: it would
+    otherwise stop the whole batch half-way, as Emma's root control did.
+    """
     for sh in shapes:
+        blocked = [a for a in _SET_RGB_ATTRS if not _settable(f"{sh}.{a}")]
+        if blocked:
+            log.warning("%s: colour not changed -- %s is locked or driven by the rig "
+                        "(a display layer?).", sh.rpartition("|")[2], blocked[0])
+            continue
         cmds.setAttr(f"{sh}.overrideEnabled", True)
         cmds.setAttr(f"{sh}.overrideRGBColors", True)
         cmds.setAttr(f"{sh}.overrideColorR", rgb[0])
